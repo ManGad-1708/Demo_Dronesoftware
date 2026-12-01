@@ -154,7 +154,7 @@ class MujocoMultirotorSim:
         self.collisions: list[tuple[float, str]] = []
         self.a_world = np.zeros(3)
         self._v_prev = self.v.copy()
-        self._gear_offset = float(self.data.qpos[2] - p0[2]) if not airborne else 0.0
+        self._gear_offset = float(self.data.qpos[2] - p0[2])   # report the feet, like MultirotorSim
         self.t = 0.0
 
     # --- state in the MultirotorSim layout ----------------------------------

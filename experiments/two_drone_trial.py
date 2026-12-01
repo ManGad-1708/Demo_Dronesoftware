@@ -9,7 +9,10 @@ For Drone A (small quad) and Drone B (heavy hex), with the same code:
 Writes results/trial_report.md and plots. The simulator's ground truth is only
 used here, to score what the autonomy identified and how it flew.
 
-    python experiments/two_drone_trial.py [--quick]
+    python experiments/two_drone_trial.py [--quick] [--backend numpy|mujoco]
+
+``--backend mujoco`` runs the same trial on the MuJoCo physics engine (the
+stand-in for PX4 SITL + Gazebo on this machine; BUILD_PLAN 2.6-2.7).
 """
 from __future__ import annotations
 
@@ -41,11 +44,13 @@ from sar_autonomy.onboarding import Onboarding, fingerprint  # noqa: E402
 from sar_autonomy.sim import MultirotorSim, SimFirmware, drone_a, drone_b  # noqa: E402
 
 RESULTS = ROOT / "results"
+SIM_CLASS = MultirotorSim
+SUFFIX = ""
 WIND = dict(wind=(4.0, 0.0, 0.0), gust_std=1.0)
 
 
 def make_fi(af, seed=1, **kw):
-    sim = MultirotorSim(af, seed=seed, **kw)
+    sim = SIM_CLASS(af, seed=seed, **kw)
     return SimFlightInterface(sim, SimFirmware(af, sim), seed=seed), sim
 
 
@@ -134,8 +139,8 @@ def run_drone(make, desc, expect, quick: bool) -> DroneReport:
     print(f"[{af.name}] onboarding {time.time() - t:.0f} s wall: ok={ob.ok} u_hover={ob.vm.u_hover:.4f} "
           f"(truth {af.u_hover:.4f}) v_max={ob.v_max:.2f}", flush=True)
     rep.onboarding = ob
-    ob.vm.save(RESULTS / f"vehicle_model_{af.name}.yaml")
-    m.save(RESULTS / f"manifest_{af.name}.yaml")
+    ob.vm.save(RESULTS / f"vehicle_model_{af.name}{SUFFIX}.yaml")
+    m.save(RESULTS / f"manifest_{af.name}{SUFFIX}.yaml")
     hs = gate_missions(m, ob.vm.thrust_to_weight)["high_speed"]["allowed"]
     rep.missions.append(fly(af, ob.vm, m, hs, "common course", common_rectangle(laps=1 if quick else 2)))
     if make is drone_a:
@@ -230,7 +235,8 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
     gate["4. Fingerprint catches the payload; L1 reduces tracking error in wind"] = fp_ok and l1_ok
     gate["5. Results logged side by side"] = True
 
-    lines = ["# Phase-1 two-drone trial report", "",
+    engine = "MuJoCo physics backend" if SUFFIX else "numpy simulator"
+    lines = [f"# Two-drone trial report ({engine})", "",
              "Same code on two very different airframes; no hand tuning. Truth values come from the",
              "simulator and are used only for scoring.", "",
              f"Wall time: {wall / 60:.1f} min.", "", "## Gate", "", "| Criterion | Result |", "| --- | --- |"]
@@ -290,7 +296,7 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
     lines += [""]
     for i, r in enumerate(reps):
         for j, s in enumerate(r.missions):
-            lines.append(f"![{r.name} {s.name}](mission_{i}_{j}.png)")
+            lines.append(f"![{r.name} {s.name}](mission{SUFFIX}_{i}_{j}.png)")
     lines += ["", f"Lawnmower track spacing (0.8 x thermal swath at 30 m): {track_spacing(b.manifest, 30.0):.1f} m.", ""]
 
     fs, fp = rob["fp_same"], rob["fp_payload"]
@@ -305,14 +311,19 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
         s = rob[key]
         lines.append(f"| {s.name} | RMS {s.rms_err:.3f} m, max {s.max_err:.2f} m, trips: "
                      f"{'; '.join(s.trips) if s.trips else 'none'} |")
-    lines += ["", "![L1 on vs off](l1_wind.png)", ""]
+    lines += ["", f"![L1 on vs off](l1_wind{SUFFIX}.png)", ""]
     return "\n".join(lines) + "\n", gate
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="shorter missions (for CI)")
+    ap.add_argument("--backend", choices=["numpy", "mujoco"], default="numpy")
     args = ap.parse_args()
+    global SIM_CLASS, SUFFIX
+    if args.backend == "mujoco":
+        from sar_autonomy.sim.mujoco_sim import MujocoMultirotorSim
+        SIM_CLASS, SUFFIX = MujocoMultirotorSim, "_mujoco"
     RESULTS.mkdir(exist_ok=True)
     t0 = time.time()
     rep_a = run_drone(drone_a, "drone_a.yaml", dict(motor_count=4, estimator="visual_inertial_odometry",
@@ -322,12 +333,12 @@ def main() -> int:
     rob = robustness(rep_b, args.quick)
     for i, r in enumerate((rep_a, rep_b)):
         for j, s in enumerate(r.missions):
-            plot_mission(s, RESULTS / f"mission_{i}_{j}.png")
-    plot_l1(rob["l1_on"], rob["l1_off"], RESULTS / "l1_wind.png")
+            plot_mission(s, RESULTS / f"mission{SUFFIX}_{i}_{j}.png")
+    plot_l1(rob["l1_on"], rob["l1_off"], RESULTS / f"l1_wind{SUFFIX}.png")
     text, gate = write_report([rep_a, rep_b], rob, time.time() - t0)
-    (RESULTS / "trial_report.md").write_text(text, encoding="utf-8")
+    (RESULTS / f"trial_report{SUFFIX}.md").write_text(text, encoding="utf-8")
     print("\n".join(f"{'PASS' if v else 'FAIL'}  {k}" for k, v in gate.items()))
-    print(f"report: {RESULTS / 'trial_report.md'}")
+    print(f"report: {RESULTS / f'trial_report{SUFFIX}.md'}")
     return 0 if all(gate.values()) else 1
 
 
