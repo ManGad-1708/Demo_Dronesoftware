@@ -139,6 +139,7 @@ class MissionRunner:
         self.fi, self.vm, self.manifest = fi, vm, manifest
         self.limit = speed_limit(vm, high_speed_allowed)
         self.pilot = Pilot(fi, vm, use_l1=use_l1, v_max=self.limit.v_max, on_cycle=on_cycle)
+        self.pilot.limit_speed = True
         self.yaw_mode = yaw_mode_for(manifest)
 
     def limits(self) -> Limits:

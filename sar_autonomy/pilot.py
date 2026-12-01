@@ -50,6 +50,9 @@ class Pilot:
         self.airborne = False
         self.z_ground: float | None = None
         self.v_max = v_max
+        # Clamp achieved ground speed at v_max (missions). Off during onboarding, whose
+        # manoeuvres deliberately fly before the speed limit is known.
+        self.limit_speed = False
         self.tag = ""
         self.state = fi.get_state()
 
@@ -143,7 +146,8 @@ class Pilot:
         for _ in range(n):
             tt = self.state.t - t0
             s = traj.sample(tt - lead)
-            ref = Reference(p=s.p, v=s.v, a=traj.sample(tt).a, yaw=s.yaw, v_limit=self.v_max)
+            ref = Reference(p=s.p, v=s.v, a=traj.sample(tt).a, yaw=s.yaw,
+                            v_limit=self.v_max if self.limit_speed else None)
             if ref_hook is not None:
                 ref = ref_hook(self.state.t - t0, ref)
             self.cycle(ref)
