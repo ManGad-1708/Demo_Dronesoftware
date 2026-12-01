@@ -128,7 +128,7 @@ class Pilot:
     def accel_lead(self) -> float:
         """How long a commanded acceleration takes to appear: transport latency, the
         rate loop and the attitude loop (all from the Vehicle Model)."""
-        return self.vm.latency + self.vm.tau_rate + 1.0 / self.ctl.k_att
+        return self.ctl.lead
 
     def fly(self, traj: Trajectory, settle: float = 1.0,
             ref_hook: Callable[[float, Reference], Reference] | None = None) -> None:
@@ -143,16 +143,18 @@ class Pilot:
         for _ in range(n):
             tt = self.state.t - t0
             s = traj.sample(tt - lead)
-            ref = Reference(p=s.p, v=s.v, a=traj.sample(tt).a, yaw=s.yaw)
+            ref = Reference(p=s.p, v=s.v, a=traj.sample(tt).a, yaw=s.yaw, v_limit=self.v_max)
             if ref_hook is not None:
                 ref = ref_hook(self.state.t - t0, ref)
             self.cycle(ref)
 
-    def land(self, descent: float = 0.5, timeout: float = 30.0) -> None:
+    def land(self, descent: float = 0.5, timeout: float | None = None) -> None:
         s = self.state
         p = s.p.copy()
         yaw = yaw_of(s.R)
         t0 = s.t
+        if timeout is None:
+            timeout = (p[2] - (self.z_ground or 0.0)) / descent + 15.0
         while self.state.t - t0 < timeout:
             p[2] = max(self.z_ground - 0.5, p[2] - descent * self.fi.companion_dt)
             self.cycle(Reference(p=p.copy(), v=np.array([0, 0, -descent]), yaw=yaw), assured=False)

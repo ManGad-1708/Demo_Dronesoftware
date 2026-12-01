@@ -127,6 +127,10 @@ class Reference:
     v: np.ndarray = field(default_factory=lambda: np.zeros(3))
     a: np.ndarray = field(default_factory=lambda: np.zeros(3))
     yaw: float = 0.0
+    v_limit: float | None = None      # governor speed limit (horizontal ground speed), m/s
+
+
+V_LIMIT_GAIN = 3.0   # 1/s: deceleration per m/s of horizontal over-speed
 
 
 @dataclass
@@ -151,6 +155,8 @@ class PositionController:
         self.vm = vm
         self.k_att = attitude_gain(vm)
         self.w_n = self.k_att / 4.0
+        # time for a commanded acceleration to appear: link latency, rate loop, attitude loop
+        self.lead = vm.latency + vm.tau_rate + 1.0 / self.k_att
         self.zeta = 0.85
         self.kp = self.w_n ** 2
         self.kd = 2.0 * self.zeta * self.w_n
@@ -197,6 +203,20 @@ class PositionController:
         v = state.v
         a_des = (ref.a + kp * (ref.p - state.p) + kd * (ref.v - v)
                  + vm.drag_k * np.linalg.norm(v) * v - d_f)
+        if ref.v_limit is not None:
+            # governor clamp on the achieved speed, not only the planned one: gusts and
+            # wind shifts at turns can push ground speed past the limit. It looks ahead by
+            # the actuation lag so braking starts before the limit is crossed.
+            sp = float(np.linalg.norm(v[:2]))
+            acc = state.acc_w if np.all(np.isfinite(state.acc_w)) else np.zeros(3)
+            sp_pred = float(np.linalg.norm(v[:2] + acc[:2] * self.lead))
+            excess = max(sp, sp_pred) - ref.v_limit
+            if excess > 0.0 and sp > 1e-6:
+                vh = v[:2] / sp
+                along = float(np.dot(a_des[:2], vh))
+                if along > 0.0:                       # stop pushing forward
+                    a_des[:2] -= along * vh
+                a_des[:2] -= V_LIMIT_GAIN * excess * vh
         ah = a_des[:2]
         n = np.linalg.norm(ah)
         if n > vm.a_max_lat:
