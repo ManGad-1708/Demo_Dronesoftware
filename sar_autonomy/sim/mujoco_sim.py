@@ -124,7 +124,8 @@ def build_mjcf(af: TrueAirframe, world: WorldSpec, p0=(0.0, 0.0, 0.0), yaw0: flo
 class MujocoMultirotorSim:
     def __init__(self, af: TrueAirframe, world: WorldSpec | None = None, dt: float = 0.002,
                  p0=(0.0, 0.0, 0.0), yaw0: float = 0.0, airborne: bool = False, wind=(0.0, 0.0, 0.0),
-                 gust_std: float = 0.0, extra_mass: float = 0.0, seed: int = 0):
+                 gust_std: float = 0.0, extra_mass: float = 0.0, seed: int = 0,
+                 battery_wh: float | None = None, battery_frac: float = 1.0):
         self.af = af
         self.world = world or WorldSpec()
         self.dt = dt
@@ -156,6 +157,25 @@ class MujocoMultirotorSim:
         self._v_prev = self.v.copy()
         self._gear_offset = float(self.data.qpos[2] - p0[2])   # report the feet, like MultirotorSim
         self.t = 0.0
+        # battery: induced (momentum-theory) power of each rotor / figure of merit + avionics
+        arm = float(np.max(np.linalg.norm(af.rotor_xy, axis=1)))
+        disk = math.pi * (0.5 * arm) ** 2
+        self._k_power = 1.0 / (math.sqrt(2 * 1.225 * disk) * 0.6)
+        self.p_avionics = 8.0 + 3.0 * self.m
+        hover_power = self.hover_power()
+        self.battery_wh = battery_wh if battery_wh is not None else hover_power * 20.0 / 60.0   # ~20 min
+        self.energy_wh = self.battery_wh * battery_frac
+        self.power_w = 0.0
+
+    def hover_power(self) -> float:
+        f = self.m * G / self.af.n_motors
+        return self.af.n_motors * self._k_power * f ** 1.5 + self.p_avionics
+
+    def battery(self) -> dict:
+        frac = max(0.0, self.energy_wh / self.battery_wh)
+        cells = self.af.battery_cells
+        return {"remaining": frac, "voltage": cells * (3.5 + 0.7 * frac) - 0.002 * self.power_w,
+                "power_w": self.power_w, "capacity_wh": self.battery_wh}
 
     # --- state in the MultirotorSim layout ----------------------------------
     @property
@@ -201,6 +221,9 @@ class MujocoMultirotorSim:
         d.xfrc_applied[self.body_id, :3] = -af.drag_quad * np.linalg.norm(v_rel) * v_rel
         mujoco.mj_step(self.model, d)
         self.t += dt
+        thrust = np.clip(d.act, 0.0, 1.0) * af.f_max
+        self.power_w = float(self._k_power * np.sum(thrust ** 1.5)) + (self.p_avionics if np.any(d.ctrl > 0) else 0.0)
+        self.energy_wh = max(0.0, self.energy_wh - self.power_w * dt / 3600.0)
         v = self.v
         self.a_world = (v - self._v_prev) / dt
         self._v_prev = v

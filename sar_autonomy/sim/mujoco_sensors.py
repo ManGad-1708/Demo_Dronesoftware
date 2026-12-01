@@ -198,6 +198,9 @@ class RgbDetectorEmulator:
         self.temps = _GeomTemps(sim, seed)
         self.shape, self.hfov, self.vfov = (rows, cols), hfov, vfov
         self.min_pixels, self.fp_rate = min_pixels, fp_rate
+        self._person_lut = np.full(sim.model.ngeom, -1)
+        for gid, person in self.temps.person_geoms.items():
+            self._person_lut[gid] = person
         self.rng = np.random.default_rng(seed)
         self.pub = _Delayed(rate, latency)
         self.sim = sim
@@ -206,8 +209,7 @@ class RgbDetectorEmulator:
         r, g, _, _ = self.rc.cast()
         rows, cols = self.shape
         out = []
-        pg = self.temps.person_geoms
-        who = np.array([pg.get(int(x), -1) if np.isfinite(rr) else -1 for x, rr in zip(g, r)])
+        who = np.where(np.isfinite(r) & (g >= 0), self._person_lut[np.clip(g, 0, None)], -1)
         for person in set(who[who >= 0].tolist()):
             idx = np.flatnonzero(who == person)
             n = len(idx)

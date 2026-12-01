@@ -76,9 +76,11 @@ class SimFirmware:
             sim.step(np.zeros(af.n_motors))
             return
         u, rates_sp = self._active
-        u = float(np.clip(u, 0.0, 1.0))
+        u = min(max(float(u), 0.0), 1.0)
         w = sim.w
-        tau = self.J * self.rate_bw * (rates_sp - w) + np.cross(w, self.J * w)
+        Jw = self.J * w
+        gyro = np.array([w[1] * Jw[2] - w[2] * Jw[1], w[2] * Jw[0] - w[0] * Jw[2], w[0] * Jw[1] - w[1] * Jw[0]])
+        tau = self.J * self.rate_bw * (rates_sp - w) + gyro
         f_c = np.full(af.n_motors, u * af.f_max)                 # collective share
         f_t = self.mixer @ np.r_[0.0, tau]                       # torque share
         # attitude priority: scale the torque share down if motors would saturate
