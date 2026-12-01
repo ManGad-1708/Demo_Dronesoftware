@@ -57,11 +57,12 @@ def test_discovery_drone_b_and_tw_gating():
 
 def test_no_sim_leak():
     """Autonomy modules must not import the simulator's ground truth."""
-    allowed = {"flight_interface.py"}
-    for path in (ROOT / "sar_autonomy").glob("*.py"):
-        if path.name in allowed:
+    allowed = {"flight_interface.py", "flight_interface_mujoco.py"}
+    pkg = ROOT / "sar_autonomy"
+    for path in pkg.rglob("*.py"):
+        if path.name in allowed or path.relative_to(pkg).parts[0] == "sim":
             continue
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module and "sim" in node.module.split("."):
                 raise AssertionError(f"{path.name} imports {node.module}")
