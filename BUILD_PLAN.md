@@ -253,6 +253,24 @@ hover open-loop at `u_hover`; discovery gives A = VIO, indoor only; B = LIO, all
 Expected sanity values: A `u_hover ≈ 0.245`, TW ≈ 4.1, high_speed allowed;
 B `u_hover ≈ 0.528`, TW ≈ 1.9, high_speed gated off (TW < 2) so B cruises ≤ 5 m/s.
 
+**Changes made while building 1.5 (and why):**
+- *Rate fit is second order + delay, not first order.* The firmware's rate loop closes
+  around the motor lag, so the body-rate response is second order (damping about 0.7). A
+  first-order + delay fit pushes that lag into the delay term: it gave 50 ms latency for A
+  (truth 30) and 104 ms for B (truth 60), failing the 15 ms criterion. The second-order fit
+  grid-searches delay `d`, `w_n` and damping, and reports `tau_rate = 2 zeta / w_n` (the
+  first-order equivalent, equal to 1 / rate-loop bandwidth). Result: A 32.5 ms, B 63.8 ms;
+  `tau_rate` within 1 %. The first-order fit is still computed and logged for comparison.
+- *Acceleration lead.* With trapezoidal profiles the drone lags the commanded acceleration
+  by `latency + tau_rate + 1/k_att`, which overshot cruise speed by about 40 %. The
+  trajectory follower now applies the acceleration feed-forward that much earlier than the
+  matching position/velocity reference (rest-start trajectories only). Overshoot is now about 2 %.
+- *Planning acceleration* is `0.5 · a_max_lat`, leaving half for feedback and disturbances.
+- *Catch after liftoff* (brake the liftoff climb before the climb trajectory), *brake and
+  return* after each manoeuvre, and *abort onboarding* if runtime assurance trips.
+- *Bumpless model switch:* when `u_hover` changes, the L1 estimate is shifted so the
+  predicted acceleration stays continuous (only once L1 has adapted for ≥ 1 s in flight).
+
 ---
 
 ## 5. Phase 2 — ROS 2 + PX4 SITL + Gazebo, still two drones

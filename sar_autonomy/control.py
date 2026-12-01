@@ -67,13 +67,28 @@ class L1Adaptive:
         self.v_hat: np.ndarray | None = None
         self.d_hat = np.zeros(3)
         self.d_f = np.zeros(3)
+        self.active_time = 0.0
         self._u_hist: deque[float] = deque()
 
     def reset(self) -> None:
+        self.active_time = 0.0
         self.v_hat = None
         self.d_hat[:] = 0.0
         self.d_f[:] = 0.0
         self._u_hist.clear()
+
+    def remap(self, vm: VehicleModel) -> None:
+        """Bumpless model switch: when u_hover changes, shift the disturbance estimate so
+        the predicted acceleration (model + estimate) stays the same at the current thrust."""
+        old = self.vm
+        self.vm = vm
+        # Only an estimate that has been adapting in flight encodes the old model's error.
+        if self.v_hat is None or old.u_hover == vm.u_hover or self.active_time < 1.0:
+            return
+        u = self._u_hist[0] if self._u_hist else old.u_hover
+        shift = u * G * (1.0 / vm.u_hover - 1.0 / old.u_hover) * E_Z
+        self.d_hat = self.d_hat - shift
+        self.d_f = self.d_f - shift
 
     def _applied_u(self, u_cmd: float) -> float:
         """Commands reach the motors after the measured latency: use the delayed one."""
@@ -91,6 +106,7 @@ class L1Adaptive:
         if self.v_hat is None or frozen:
             self.v_hat = v.copy()
             return self.d_f
+        self.active_time += dt
         a_model = (u / vm.u_hover) * G * R[:, 2] - G * E_Z - vm.drag_k * np.linalg.norm(v) * v
         err = self.v_hat - v
         self.v_hat = self.v_hat + dt * (a_model + self.d_hat - self.a_s * err)
@@ -148,7 +164,7 @@ class PositionController:
         if not hasattr(self, "l1"):
             self.l1 = L1Adaptive(vm, dt=self.dt)
         else:
-            self.l1.vm = vm
+            self.l1.remap(vm)
 
     # -- helpers -----------------------------------------------------------
     def disturbance(self, state: VehicleState, frozen: bool) -> np.ndarray:

@@ -104,6 +104,11 @@ class Trajectory:
         self.lim = lim
 
     def sample(self, t: float) -> TrajSample:
+        if t <= 0.0:
+            first = self.dwells[0] if self.dwells and self.dwells[0][0] == 0.0 else None
+            p0 = self.segments[0].p0 if self.segments else self.end
+            yaw = first[3] if first else (self.segments[0].yaw if self.segments else self.end_yaw)
+            return TrajSample(p0.copy(), np.zeros(3), np.zeros(3), yaw)
         for t0, t1, p, ya, yb in self.dwells:
             if t0 <= t < t1:
                 f = (t - t0) / (t1 - t0)
@@ -116,6 +121,26 @@ class Trajectory:
 
     def peak_speed(self) -> float:
         return max((s.v_peak for s in self.segments), default=0.0)
+
+
+class BrakeProfile:
+    """Constant deceleration from (p0, v0) to rest along v0."""
+
+    def __init__(self, p0, v0, a: float, yaw: float):
+        self.p0, v0 = np.asarray(p0, float), np.asarray(v0, float)
+        self.speed = float(np.linalg.norm(v0))
+        self.dir = v0 / self.speed if self.speed > 1e-9 else np.zeros(3)
+        self.a = a
+        self.duration = self.speed / a if a > 0 else 0.0
+        self.yaw = yaw
+        self.end = self.p0 + self.dir * self.speed * self.duration / 2
+
+    def sample(self, t: float) -> TrajSample:
+        tau = min(max(t, 0.0), self.duration)
+        p = self.p0 + self.dir * (self.speed * tau - 0.5 * self.a * tau ** 2)
+        v = self.dir * (self.speed - self.a * tau)
+        acc = -self.dir * self.a if 0.0 <= t < self.duration else np.zeros(3)
+        return TrajSample(p, v, acc, self.yaw)
 
 
 def _wrap(a: float) -> float:
