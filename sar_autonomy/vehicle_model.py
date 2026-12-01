@@ -58,7 +58,7 @@ class VehicleModel:
 
     # --- construction --------------------------------------------------------
     @classmethod
-    def defaults(cls, manifest=None) -> "VehicleModel":
+    def defaults(cls, manifest=None) -> VehicleModel:
         """Conservative model used before onboarding. Sensor numbers come from the manifest."""
         vm = cls()
         if manifest is not None:
@@ -71,7 +71,7 @@ class VehicleModel:
         self.identified_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.confidence = confidence
 
-    def copy(self, **changes) -> "VehicleModel":
+    def copy(self, **changes) -> VehicleModel:
         d = {f.name: getattr(self, f.name) for f in fields(self)}
         d.update(changes)
         return VehicleModel(**d)
@@ -92,7 +92,7 @@ class VehicleModel:
         Path(path).write_text(yaml.safe_dump(self.to_dict(), sort_keys=False), encoding="utf-8")
 
     @classmethod
-    def load(cls, path: str | Path) -> "VehicleModel":
+    def load(cls, path: str | Path) -> VehicleModel:
         d = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         d.pop("derived", None)
         names = {f.name for f in fields(cls)}

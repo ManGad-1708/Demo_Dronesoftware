@@ -170,7 +170,12 @@ drag_k 0.05, max_tilt 20°`.
 ### 3.4 Controller gain rules (all from the Vehicle Model)
 
 - Attitude P gain: `k_att = clip(1 / (2.5 * (tau_rate + latency)), 2, 12)` rad/s per rad.
-- Position loop: `w_n = k_att / 4`, `zeta = 0.85`, `Kp = w_n²`, `Kd = 2 zeta w_n`.
+- Position loop: `w_n = k_att / 4`, `zeta = 0.85`, `Kp = w_n²`, `Kd = 2 zeta w_n` (horizontal).
+  Vertical: `w_nz = min(k_att / 1.5, 4)` rad/s, same zeta. *Changed in task 1.3:* vertical
+  acceleration acts through collective thrust directly, with no attitude loop in between, so
+  it can run one cascade level faster. With `k_att / 4` on all axes the default model gives a
+  0.5 rad/s altitude loop, and the 1.3 acceptance test fails (Drone A still 2.0 m off after
+  5 s, Drone B 0.17 m). With `k_att / 1.5`, A is 0.018 m off and B 0.003 m.
 - `a_des = a_ff + Kp (p_ref - p) + Kd (v_ref - v) + drag_k v|v| - d_hat_filtered`
   then clip horizontal to `a_max_lat`, vertical to `[-0.6 g, a_max_up]`.
 - Thrust vector `T = a_des + g e_z`; tilt-limit it; desired `b3 = T/|T|`; build `R_d` from

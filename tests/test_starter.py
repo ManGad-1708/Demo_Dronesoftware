@@ -6,7 +6,14 @@ import pytest
 
 from sar_autonomy.discovery import discover, gate_missions, load_descriptor
 from sar_autonomy.flight_interface import SimFlightInterface
-from sar_autonomy.sim import MultirotorSim, SimFirmware, allocation_matrix, drone_a, drone_b, ring_geometry
+from sar_autonomy.sim import (
+    MultirotorSim,
+    SimFirmware,
+    allocation_matrix,
+    drone_a,
+    drone_b,
+    ring_geometry,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
