@@ -1,0 +1,11 @@
+# Drone Descriptor - written once per airframe by a human. Every field is optional;
+# discovery and onboarding measure what matters. Note: no mass, thrust or gains here.
+airframe:
+  name: drone-a-small-quad
+  class: multirotor
+  geometry: quad_x
+  prop_diameter_in: 5
+sensors:
+  - {type: depth_camera, frame: front_cam, extrinsics: [0.08, 0.0, 0.02, 0, 0, 0]}
+limits:
+  max_tilt_deg: 45

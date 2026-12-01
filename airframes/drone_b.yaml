@@ -1,0 +1,12 @@
+# Drone Descriptor - written once per airframe by a human. Every field is optional;
+# discovery and onboarding measure what matters. Note: no mass, thrust or gains here.
+airframe:
+  name: drone-b-heavy-hex
+  class: multirotor
+  geometry: hex_x
+  prop_diameter_in: 13
+sensors:
+  - {type: lidar_3d, frame: top_lidar, extrinsics: [0.0, 0.0, 0.12, 0, 0, 0]}
+  - {type: thermal, frame: down_cam, extrinsics: [0.10, 0.0, -0.08, 0, 1.5708, 0]}
+limits:
+  max_tilt_deg: 30
