@@ -80,6 +80,14 @@ def hex_airframe() -> str:
     for i in range(1, 7):
         lines += [f"param set-default SIM_GZ_EC_FUNC{i} {100 + i}", f"param set-default SIM_GZ_EC_MIN{i} 0",
                   f"param set-default SIM_GZ_EC_MAX{i} {HEX['max_rot']:.0f}"]
+    # Gazebo's NavSat sensor has no latency; PX4's default EKF2_GPS_DELAY (110 ms, a real u-blox)
+    # made the estimate lead the true position by ~0.12 s x speed (0.4 m at 3 m/s).
+    lines += ["param set-default EKF2_GPS_DELAY 0"]
+    # Rate loop: the hex has ~4x the x500's inertia for ~3x its roll torque, so PX4's default rate
+    # gains (P 0.15, I 0.2, D 0.003) left it at tau 79 ms; these bring it to ~45 ms (onboarding-identified).
+    for ax in ("ROLL", "PITCH"):
+        lines += [f"param set-default MC_{ax}RATE_P 0.25", f"param set-default MC_{ax}RATE_I 0.3",
+                  f"param set-default MC_{ax}RATE_D 0.005"]
     lines += ["param set-default THR_MDL_FAC 1", "param set-default MPC_THR_HOVER 0.53",
               "param set-default NAV_DLL_ACT 0", "param set-default COM_RC_IN_MODE 4", ""]
     return "\n".join(lines)

@@ -8,7 +8,7 @@ px4-sitl-hex:      ## drone B: the generated 4.2 kg hexacopter (after scripts/px
 sitl-hover:        ## headless SITL + agent + our CTBR hover test
 	bash scripts/px4_sitl_hover.sh
 trial-px4:         ## the two-drone trial on PX4 SITL + Gazebo (fresh SITL per flight)
-	bash -c 'source /opt/ros/jazzy/setup.bash && source ros2_ws/install/setup.bash && PYTHONPATH=$$PWD python3 -u experiments/two_drone_trial.py --backend px4'
+	bash -c 'source /opt/ros/jazzy/setup.bash && source ros2_ws/install/setup.bash && PYTHONPATH=$$PWD:$$PYTHONPATH python3 -u experiments/two_drone_trial.py --backend px4'
 test:
 	python -m pytest -q
 trial:

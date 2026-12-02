@@ -15,9 +15,8 @@ and coming home on low battery, lost datalink, faults or operator command.
 > **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
 > gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for
 > PX4 SITL + Gazebo). The **two-drone trial also runs on PX4 v1.17 SITL + Gazebo Harmonic**
-> (WSL 2, ROS 2 Jazzy, uXRCE-DDS): 3 of 5 gate criteria pass there. Hover thrust is identified within
-> 0.1 % on both drones; the two misses are narrow margins on the heavy hexacopter (see
-> [§3](#3-headline-results)). The SAR mission layer has not yet been flown on PX4. Nothing has flown on
+> (WSL 2, ROS 2 Jazzy, uXRCE-DDS) and passes all 5 gate criteria there; hover thrust is identified
+> within 0.1 % on both drones (see [§3](#3-headline-results)). The SAR mission layer has not yet been flown on PX4. Nothing has flown on
 > real hardware.
 
 ---
@@ -135,13 +134,20 @@ fresh PX4 + Gazebo instance; the autonomy talks to PX4 only through ROS 2 / uXRC
 | Criterion | PX4 result |
 | --- | --- |
 | 1. Correct manifest, no manual edits | **pass** (quad_x / VIO, hex_x / LIO, missions gated correctly) |
-| 2. Onboarding accepted; hover thrust and thrust-to-weight within 5 % | **fail, narrowly.** Hover thrust 0.5919 vs 0.5916 (A) and 0.5273 vs 0.5272 (B); thrust-to-weight within 0.1 %. But drone B's 60 % envelope step tracked to 0.59 m (limit 0.5 m), so onboarding capped it at 1.5 m/s and marked itself not accepted |
-| 3. No safety trips, corridor kept, peak ≤ limit | **fail, narrowly.** No trips; corridor deviation 0.16 m of 1.0 m; drone A peaked 4.81 / 4.95 m/s under its 5.0 m/s limit, but drone B peaked 1.52–1.53 m/s against its 1.50 m/s cap |
-| 4. Payload caught; L1 helps in wind | **pass**: +14.3 % hover-thrust change caught, re-identified to 0.6019 (truth 0.6026); in wind, L1 RMS 0.14 m vs 0.51 m without (at drone B's 1.5 m/s cap) |
+| 2. Onboarding accepted; hover thrust and thrust-to-weight within 5 % | **pass**: both accepted; hover thrust 0.5919 vs 0.5916 (A) and 0.5277 vs 0.5272 (B); thrust-to-weight within 0.1 %; envelope max error 0.17 m (A) and 0.13 m (B), limit 0.5 m |
+| 3. No safety trips, corridor kept, peak ≤ limit | **pass**: no trips; corridor deviation 0.12 m of 1.0 m; peaks 4.82 / 4.85 m/s (A) and 4.78 / 4.89 m/s (B) under the 5.0 m/s limit |
+| 4. Payload caught; L1 helps in wind | **pass**: +14.2 % hover-thrust change caught, re-identified to 0.6026 (truth 0.6026); in wind, L1 RMS 0.12 m vs 0.29 m without |
 | 5. Results logged | **pass** |
 
-Earlier PX4 runs showed the same narrow margins, landing on whichever drone came closest that run
-(e.g. drone A capped at 3 m/s after a 0.55 m envelope error; drone B accepted with 0.49 m).
+The first PX4 runs passed 3 / 5: drone B's envelope test tracked 0.59 m against the 0.5 m limit,
+so it capped itself at 1.5 m/s. Two PX4 settings for the generated hexacopter fixed that (the autonomy
+code and the gate thresholds are unchanged):
+- `EKF2_GPS_DELAY 0`: Gazebo's GNSS has no latency, but PX4 assumed 110 ms, so the estimate ran
+  about 0.12 s ahead of the true position (0.4 m at 3 m/s);
+- roll / pitch rate gains P 0.25, I 0.3, D 0.005 (defaults 0.15 / 0.2 / 0.003): the hex has about 4×
+  the x500's inertia for about 3× its roll torque. The onboarding-identified rate-loop time constant
+  went from 79 ms to 46 ms, and the envelope error from 0.59 m to 0.13 m.
+
 Running on PX4 also surfaced real-time problems the lock-stepped simulators cannot show; they are
 fixed in the code:
 - the identification fits (about 1 s of CPU) paused the setpoint stream, so PX4 left offboard mode
@@ -185,7 +191,7 @@ Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code writ
 | 2.4 | ENU/FLU ↔ NED/FRD frame conversions | ✅ | round-trip tests |
 | 2.5 | ROS 2 node + launch file | 📝 | built; the full-stack node and launch file have not been run on PX4 yet |
 | 2.6 | Two airframes in the second simulator | ✅ | Gazebo: PX4's x500 (GNSS off, vision odometry) + a generated 4.2 kg hexacopter, payload variant and gusty wind world (`scripts/px4_sitl_assets.py`); also MuJoCo |
-| 2.7 | Two-drone trial in the second simulator | ✅ | MuJoCo: 5 / 5 criteria. **PX4 SITL + Gazebo: 3 / 5**, misses are narrow margins on drone B (see §3) |
+| 2.7 | Two-drone trial in the second simulator | ✅ | MuJoCo: 5 / 5 criteria. **PX4 SITL + Gazebo: 5 / 5** (see §3) |
 | 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 (not yet on PX4) |
 | 2.9 | ArduPilot backend (optional) | ⬜ | optional in the plan |
 
@@ -269,7 +275,7 @@ installs ROS 2 Jazzy, PX4 v1.17.0 (simulation toolchain), Gazebo Harmonic and th
 (it prints every privileged command and asks first; `--yes` skips the prompts), and builds `ros2_ws`
 and PX4 SITL, and installs the trial's Gazebo models, wind world and airframes
 (`scripts/px4_sitl_assets.py`). Then `make sitl-hover` runs the CTBR hover test and `make trial-px4`
-the full two-drone trial (about 25 min, a fresh headless SITL per flight). Notes from the first install: on networks with broken IPv6 the script switches apt/curl
+the full two-drone trial (about 20 min, a fresh headless SITL per flight); `experiments/px4_diag_b.py [PARAM=VALUE ...]` flies drone B's onboarding alone, with optional PX4 parameter overrides, for tuning (about 3 min). Notes from the first install: on networks with broken IPv6 the script switches apt/curl
 to IPv4; PX4's Python requirements must keep Ubuntu's numpy 1.26 (install with a `PIP_CONSTRAINT`
 file containing `numpy==1.26.4` and `pandas<3`) so ROS's Python stays intact.
 
@@ -299,8 +305,8 @@ reason. The important ones:
 **Limitations (be aware of these before relying on any number above):**
 
 - Everything is simulation. The Phase 3–4 gates ran on MuJoCo. On PX4 SITL + Gazebo the two-drone trial
-  runs (3 / 5 criteria; drone B's tracking sits right at the 0.5 m envelope limit), but the SAR
-  missions have not been flown on PX4 yet.
+  passes (5 / 5), but the SAR missions have not been flown on PX4 yet. The onboarding climb-pulse
+  cross-check reads hover thrust about 9 % high on PX4 (a warning, not a gate).
 - Simulated drifting odometry stands in for real VIO / LIO.
 - RGB detections come from an emulator; a trained detector (e.g. YOLO on HERIDAL / SeaDronesSee,
   licences permitting) is still needed.
@@ -310,8 +316,8 @@ reason. The important ones:
 
 **Next steps:**
 
-1. Finish Phase 2 on PX4: tune the generated hexacopter's PX4 rate loop (its tracking sits at the
-   envelope limit), run random airframes on PX4, then bring up the full SAR stack with the launch file.
+1. Finish Phase 2 on PX4: run random airframes on PX4, then bring up the full SAR stack with the
+   launch file.
 2. Train and export the RGB / thermal detector (ONNX / TensorRT) and swap it in for the emulator.
 3. Replace simulated odometry with OpenVINS / FAST-LIO2.
 4. Add planning headroom (larger margin or jerk-limited replanning) for the tight courses.

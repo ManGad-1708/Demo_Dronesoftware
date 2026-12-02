@@ -161,7 +161,7 @@ const DRONE_DESC = {
 const ENG_NOTE = {
   numpy: "Python rigid-body simulator, the Phase-1 reference.",
   mujoco: "An independent physics engine: contacts, motor lag, a different integrator.",
-  px4: "The real PX4 v1.17 autopilot in the loop over ROS 2 / uXRCE-DDS, Gazebo Harmonic physics, a fresh simulator for every flight. The two misses are narrow: drone B's 60 % envelope step tracked 0.59 m against a 0.5 m limit, so it capped itself at 1.5 m/s, then peaked 2 % above that cap.",
+  px4: "The real PX4 v1.17 autopilot in the loop over ROS 2 / uXRCE-DDS, Gazebo Harmonic physics, a fresh simulator for every flight. The hexacopter needed two PX4 settings: no GNSS delay (Gazebo has none) and rate gains sized for its inertia.",
 };
 let eng = ENGINES.length ? ENGINES[ENGINES.length - 1][0] : null, drone = 0, mission = 0, tCur = null, tPlay = null;
 const pct = (a, b) => ((a / b - 1) * 100);
