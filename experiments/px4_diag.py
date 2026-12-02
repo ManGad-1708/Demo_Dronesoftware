@@ -62,6 +62,8 @@ def main() -> None:
     c, w = np.array(comps) * 1e3, np.array(waits) * 1e3
     print(f"loop: compute p50 {np.median(c):.1f} p95 {np.percentile(c, 95):.1f} max {c.max():.0f} ms; "
           f"wait p50 {np.median(w):.1f} p95 {np.percentile(w, 95):.1f} ms; cycles {len(c)}")
+    print(f"late odometry: {fi.pacer.n_predicted} cycles flown on a predicted state, "
+          f"longest prediction {fi.pacer.max_ahead * 1e3:.0f} ms")
     vm = res.vm
     print(f"u_hover {vm.u_hover:.4f} (truth {af.u_hover:.4f}) pulse {res.u_hover_pulse:.4f} "
           f"latency {vm.latency * 1e3:.1f} ms tau {vm.tau_rate * 1e3:.1f} ms drag {vm.drag_k:.4f} v_max {res.v_max:.2f}")

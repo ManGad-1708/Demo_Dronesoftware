@@ -58,6 +58,10 @@ class Px4DdsFlightInterface(FlightInterface):
         self._params_source = params_source or (dict)
         self._devices = devices or []
         self._last = (0.0, np.zeros(3))
+        self._acc_last = np.zeros(3)
+        self._acc_f = np.zeros(3)               # low-passed kinematic acceleration (for prediction)
+        self._rates_cmd = np.zeros(3)           # last commanded body rates, FLU
+        self.pacer = bridge.CyclePacer(self.companion_dt)
         self.pub_mode = node.create_publisher(
             OffboardControlMode, topic("/fmu/in/offboard_control_mode", OffboardControlMode), PX4_QOS)
         self.pub_rates = node.create_publisher(
@@ -69,11 +73,11 @@ class Px4DdsFlightInterface(FlightInterface):
                                  self._on_status, PX4_QOS)
         node.create_subscription(SensorCombined, topic("/fmu/out/sensor_combined", SensorCombined),
                                  self._on_imu, PX4_QOS)
-        self._cycle_t: float | None = None      # vehicle time (s) of the last cycle's odometry
 
     # --- callbacks ---------------------------------------------------------------
     def _on_odom(self, m):
         self._odom = m
+        self.pacer.on_odom(m.timestamp * 1e-6, time.monotonic())
 
     def _on_status(self, m):
         self._status = m
@@ -111,7 +115,7 @@ class Px4DdsFlightInterface(FlightInterface):
                 t_cmd = time.monotonic() + 0.5
             rclpy.spin_once(self.node, timeout_sec=0.02)
             if self.armed and self.offboard:
-                self._cycle_t = None
+                self.pacer.reset()
                 return True
         return False
 
@@ -152,6 +156,7 @@ class Px4DdsFlightInterface(FlightInterface):
 
     def send_ctbr(self, thrust_norm: float, rates: np.ndarray) -> None:
         t = self._now()
+        self._rates_cmd = np.asarray(rates, float).copy()
         self.pub_mode.publish(_fill(OffboardControlMode(), bridge.offboard_control_mode(t)))
         self.pub_rates.publish(_fill(VehicleRatesSetpoint(), bridge.vehicle_rates_setpoint(t, thrust_norm, rates)))
 
@@ -165,24 +170,34 @@ class Px4DdsFlightInterface(FlightInterface):
         st = bridge.state_from_odometry(odom)
         t_prev, v_prev = self._last
         if st.t > t_prev:                                         # kinematic acceleration from velocity
-            st.acc_w = (st.v - v_prev) / max(st.t - t_prev, 1e-3) if t_prev else np.zeros(3)
+            dt = max(st.t - t_prev, 1e-3)
+            st.acc_w = (st.v - v_prev) / dt if t_prev else np.zeros(3)
+            self._acc_f += min(1.0, dt / 0.05) * (st.acc_w - self._acc_f)
             self._last = (st.t, st.v.copy())
+            self._acc_last = st.acc_w
+        else:
+            st.acc_w = self._acc_last
+        ahead = self.pacer.ahead
+        if ahead > 0.0:                    # odometry is late: extrapolate to this cycle's time
+            st = bridge.predict_state(st, ahead, self._acc_f, self._rates_cmd)
         return st
 
     def wait_next_cycle(self) -> None:
-        """One companion cycle of *vehicle* time. Cycles sit on a fixed 10 ms grid of odometry time:
-        spin until odometry stamped at or after the next grid point arrives (EKF2 outputs on an
-        8/12 ms rhythm in SITL, so the grid keeps the average period exact). In SITL this follows
-        the simulator clock, correct even when Gazebo runs slower than real time; on hardware it
-        follows EKF2. Raises if odometry stops for 5 s, rather than hanging the mission."""
+        """One companion cycle of *vehicle* time on a fixed 10 ms grid of odometry time
+        (``bridge.CyclePacer``): normally it returns when odometry stamped at the next grid point
+        arrives (EKF2 outputs on an 8/12 ms rhythm in SITL, so the grid keeps the average period
+        exact, and it follows the simulator clock even when Gazebo runs slower than real time).
+        When odometry is overdue it returns anyway and ``get_state`` predicts the state forward,
+        so setpoints keep flowing through a late-odometry gap of up to 0.4 s. Raises if odometry
+        stops for 5 s, rather than hanging the mission."""
         if self._odom is None:
             rclpy.spin_once(self.node, timeout_sec=0.01)
             return
-        target = (self._cycle_t if self._cycle_t is not None else self._odom.timestamp * 1e-6) + self.companion_dt
+        pc = self.pacer
+        pc.begin()
         t_stall = time.monotonic() + 5.0
-        while self._odom.timestamp * 1e-6 < target - 0.003:
+        while (kind := pc.poll(time.monotonic())) is None:
             if time.monotonic() > t_stall:
                 raise RuntimeError("PX4 odometry stalled for 5 s")
-            rclpy.spin_once(self.node, timeout_sec=0.005)
-        t = self._odom.timestamp * 1e-6
-        self._cycle_t = target if abs(t - target) < 0.05 else t      # resync after a gap
+            rclpy.spin_once(self.node, timeout_sec=0.002)
+        pc.finish(kind)

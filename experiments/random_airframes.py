@@ -120,6 +120,9 @@ def evaluate(args: tuple[int, int, str]) -> dict:
                             ).run("common", common_rectangle())
         out.update(course_ok=res.completed, trips=[t.reason for t in res.trips], peak=res.peak_speed,
                    peak_true=max(speeds, default=float("nan")), max_err=res.max_track_err)
+        pacers = [getattr(f, "pacer", None) for f in (fi, fi2)]
+        if all(pacers):                          # PX4: cycles flown on a predicted state (late odometry)
+            out.update(n_pred=sum(pc.n_predicted for pc in pacers), pred_ms=1e3 * max(pc.max_ahead for pc in pacers))
         out["success"] = bool(ob.ok and abs(out["u_err"]) < 0.05 and res.completed and not res.trips)
     except Exception as e:  # noqa: BLE001 - a crash is a failure to record, not to hide
         out.update(success=False, error=f"{type(e).__name__}: {e}")
@@ -148,6 +151,7 @@ def main() -> int:
             r = rows[-1]
             print(f"[{r['name']}] {'pass' if r['success'] else 'FAIL'} u_err {r.get('u_err', float('nan')):+.1%} "
                   f"v_max {r.get('v_max', float('nan')):.2f} peak {r.get('peak_true', float('nan')):.2f} "
+                  f"predicted cycles {r.get('n_pred', 0)} (longest {r.get('pred_ms', 0.0):.0f} ms) "
                   f"{r.get('error', '')}{'; '.join(r.get('trips') or [])}", flush=True)
         px4_sitl.shutdown()
     else:
@@ -185,6 +189,10 @@ def main() -> int:
         else:
             lines.append(f"| {r['name']} | {r['n']} | {r['mass']:.2f} | {r['tw']:.2f} | {r['sensors']} | | | | | | | | "
                          f"{r.get('error', 'fail')} |")
+    if args.backend == "px4":
+        lines += ["", ("Late odometry: cycles flown on a predicted state because PX4's odometry was overdue "
+                       "(`px4_bridge.CyclePacer`), with the longest prediction:"), "",
+                  ", ".join(f"{r['name']} {r['n_pred']} ({r['pred_ms']:.0f} ms)" for r in rows if "n_pred" in r)]
     text = "\n".join(lines) + "\n"
     (ROOT / "results").mkdir(exist_ok=True)
     suffix = "" if args.backend == "numpy" else f"_{args.backend}"
