@@ -221,6 +221,7 @@ python -m venv --system-site-packages .venv      # system site packages: reuse a
 | `python experiments/phase3_navigation.py` | obstacle courses, fog, exploration, GNSS handover | ~2 min |
 | `python experiments/sar_scenarios.py` | mock SAR missions, injected faults, detector evaluation | ~6 min |
 | `python experiments/export_site_data.py` | re-flies obstacle course 0 and refreshes the website's flight data | ~1 min |
+| `python experiments/watch_mujoco.py [--scene course\|building\|field] [--speed 4] [--record out.mp4]` | **watch it fly**: live MuJoCo 3-D viewer and/or an MP4 with the flown path, confirmed victims and a status overlay (`pip install -e .[video]` for MP4) | real time ÷ speed |
 
 Every script writes a Markdown report (and plots) to [`results/`](results).
 
