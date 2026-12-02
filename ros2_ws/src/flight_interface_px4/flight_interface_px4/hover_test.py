@@ -1,6 +1,7 @@
 """Task 2.3 acceptance on PX4 SITL: arm, offboard, take off and hover with CTBR.
 
-NOT RUN on the development machine. Usage (after scripts/setup_dev.sh):
+Usage (after scripts/setup_dev.sh), all in one: bash scripts/px4_sitl_hover.sh
+or by hand:
     make px4-sitl            # terminal 1 (HEADLESS=1 PX4 SITL + Micro XRCE-DDS agent)
     ros2 run flight_interface_px4 hover_test
 """
@@ -30,8 +31,11 @@ def main() -> None:
     for k in range(1500):                           # 15 s: climb then hover
         frac = min(1.0, k / 500)
         pilot.cycle(Reference(p=p0 + frac * (target - p0)))
-    node.get_logger().info(f"hover error {np.linalg.norm(fi.get_state().p - target):.2f} m")
+    s = fi.get_state()
+    log = node.get_logger()
+    log.info(f"armed={fi.armed}  climbed {s.p[2] - p0[2]:.2f} m  hover error {np.linalg.norm(s.p - target):.2f} m")
     pilot.land()
+    log.info(f"landed: altitude {fi.get_state().p[2] - p0[2]:.2f} m, armed={fi.armed}")
     rclpy.shutdown()
 
 

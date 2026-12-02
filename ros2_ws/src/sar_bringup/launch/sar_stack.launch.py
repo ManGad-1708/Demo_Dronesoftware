@@ -1,4 +1,4 @@
-"""ros2 launch sar_bringup sar_stack.launch.py descriptor:=/path/airframes/drone_a.yaml  (NOT RUN here)"""
+"""ros2 launch sar_bringup sar_stack.launch.py descriptor:=/path/airframes/drone_a.yaml  (built in WSL 2 / ROS 2 Jazzy; not yet run against PX4)"""
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess
 from launch.substitutions import LaunchConfiguration

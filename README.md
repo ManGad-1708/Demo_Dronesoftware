@@ -13,8 +13,9 @@ and coming home on low battery, lost datalink, faults or operator command.
 
 > **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
 > gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for
-> PX4 SITL + Gazebo). The PX4 / ROS 2 packages are written and their message logic is unit-tested, but
-> they have **not been run** yet. Nothing has flown on real hardware.
+> PX4 SITL + Gazebo). The **PX4 / ROS 2 path now runs too**: in WSL 2 (Ubuntu 24.04, ROS 2 Jazzy, PX4 v1.17,
+> Gazebo Harmonic) our CTBR bridge flies PX4's x500 through arm → offboard → climb 2.00 m → hover 0.02–0.04 m from target → land → disarm. The full SAR stack
+> has not yet been flown on PX4. Nothing has flown on real hardware.
 
 ---
 
@@ -82,7 +83,7 @@ flowchart LR
   VM --> RA
   FI --> S1[NumPy sim]
   FI --> S2[MuJoCo]
-  FI --> S3[PX4 / ROS 2<br/>written, not run]
+  FI --> S3[PX4 SITL / ROS 2<br/>hover test passes]
 ```
 
 - **Control** is by collective thrust + body rates (CTBR), the lowest common interface every
@@ -150,11 +151,11 @@ Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code writ
 
 | Task | What | Status | Notes |
 | --- | --- | --- | --- |
-| 2.1 | `scripts/setup_dev.sh` (ROS 2 Jazzy, PX4, Gazebo, XRCE-DDS) + `Makefile` | 📝 | needs Ubuntu 24.04 + `sudo`; prints every `sudo` command and asks first |
-| 2.2 | `sar_interfaces` messages | 📝 | not built |
-| 2.3 | PX4 flight interface over `px4_msgs` | 📝 | message logic in `px4_bridge.py` is unit-tested; the rclpy node has not run |
+| 2.1 | `scripts/setup_dev.sh` (ROS 2 Jazzy, PX4, Gazebo, XRCE-DDS) + `Makefile` | ✅ | run in WSL 2 (Ubuntu-24.04): ROS 2 Jazzy, **PX4 v1.17.0** (v1.15 doesn't support 24.04), Gazebo Harmonic 8.15, XRCE-DDS Agent 2.4.3 |
+| 2.2 | `sar_interfaces` messages | ✅ | built with colcon |
+| 2.3 | PX4 flight interface over `px4_msgs` | ✅ | PX4 v1.17 SITL, Gazebo x500: arm → offboard → climb 2.00 m → hover 0.02–0.04 m from target → land → disarm (`bash scripts/px4_sitl_hover.sh`) |
 | 2.4 | ENU/FLU ↔ NED/FRD frame conversions | ✅ | round-trip tests |
-| 2.5 | ROS 2 node + launch file | 📝 | not run |
+| 2.5 | ROS 2 node + launch file | 📝 | built; the full-stack node and launch file have not been run on PX4 yet |
 | 2.6 | Two airframes in the second simulator | 🔁 | **MuJoCo** instead of Gazebo (no Ubuntu / `sudo` on the dev machine) |
 | 2.7 | Two-drone trial in the second simulator | 🔁 | MuJoCo: all 5 criteria pass |
 | 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 |
@@ -234,9 +235,13 @@ python -m venv --system-site-packages .venv      # system site packages: reuse a
 
 Every script writes a Markdown report (and plots) to [`results/`](results).
 
-**PX4 / ROS 2 (not yet run):** on Ubuntu 24.04, `bash scripts/setup_dev.sh` installs ROS 2 Jazzy,
-PX4 v1.15, the matching Gazebo and the XRCE-DDS agent (it prints every `sudo` command and asks
-before running it), builds `ros2_ws`, and `make px4-sitl` starts a headless simulated vehicle.
+**PX4 / ROS 2 (Ubuntu 24.04, e.g. a WSL 2 `Ubuntu-24.04` distro):** `bash scripts/setup_dev.sh`
+installs ROS 2 Jazzy, PX4 v1.17.0 (simulation toolchain), Gazebo Harmonic and the XRCE-DDS agent
+(it prints every privileged command and asks first; `--yes` skips the prompts), and builds `ros2_ws`
+and PX4 SITL. Then `bash scripts/px4_sitl_hover.sh` starts headless SITL + the agent and runs the CTBR
+hover test. Notes from the first install: on networks with broken IPv6 the script switches apt/curl
+to IPv4; PX4's Python requirements must keep Ubuntu's numpy 1.26 (install with a `PIP_CONSTRAINT`
+file containing `numpy==1.26.4` and `pandas<3`) so ROS's Python stays intact.
 
 ## 7. Changes made to the plan while building, and why
 
@@ -263,8 +268,8 @@ reason. The important ones:
 
 **Limitations (be aware of these before relying on any number above):**
 
-- Everything is simulation. MuJoCo replaced PX4 SITL + Gazebo; the PX4 bridge is unit-tested at the
-  message level, but the ROS 2 nodes have not been built or run.
+- Everything is simulation. The Phase 2–4 gates ran on MuJoCo; on PX4 SITL + Gazebo only the CTBR hover
+  test has run so far (the two-drone trial and SAR missions have not been flown on PX4 yet).
 - Simulated drifting odometry stands in for real VIO / LIO.
 - RGB detections come from an emulator; a trained detector (e.g. YOLO on HERIDAL / SeaDronesSee,
   licences permitting) is still needed.
@@ -274,8 +279,8 @@ reason. The important ones:
 
 **Next steps:**
 
-1. Run Phase 2 for real: `scripts/setup_dev.sh` on Ubuntu 24.04 (or WSL 2), then the two-drone trial
-   in PX4 SITL + Gazebo.
+1. Finish Phase 2 on PX4: run onboarding and the two-drone trial in PX4 SITL + Gazebo (x500 plus a
+   hexacopter model), then bring up the full stack with the launch file.
 2. Train and export the RGB / thermal detector (ONNX / TensorRT) and swap it in for the emulator.
 3. Replace simulated odometry with OpenVINS / FAST-LIO2.
 4. Add planning headroom (larger margin or jerk-limited replanning) for the tight courses.
@@ -303,8 +308,9 @@ experiments/             gate scripts; each writes a report to results/
 tests/                   pytest suite (74 tests)
 results/                 reports, plots, identified models, ground-station replays
 docs/                    showcase website (static; open docs/index.html)
-ros2_ws/src/             ROS 2 packages for PX4 (written, not run)
+ros2_ws/src/             ROS 2 packages for PX4 (built; hover test passes in SITL)
 scripts/setup_dev.sh     Ubuntu 24.04 setup for ROS 2 + PX4 + Gazebo
+scripts/px4_sitl_hover.sh  headless PX4 SITL + agent + CTBR hover test
 BUILD_PLAN.md            phase-by-phase plan, specs, acceptance tests, status (§12)
 CLAUDE.md                rules for Claude Code working in this repo
 ```

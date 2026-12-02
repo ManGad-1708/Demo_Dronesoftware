@@ -1,4 +1,4 @@
-"""Task 2.5: the whole stack as one thin ROS 2 node over PX4 (NOT RUN here).
+"""Task 2.5: the whole stack as one thin ROS 2 node over PX4 (built in WSL 2 / ROS 2 Jazzy; not yet run against PX4).
 
 discover -> onboard (or load the stored Vehicle Model) -> fly the common course,
 publishing the Capability Manifest and Vehicle Model on latched topics. All the

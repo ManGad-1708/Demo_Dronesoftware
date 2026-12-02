@@ -105,7 +105,7 @@ const CARDS = [
    "Pause / resume / go-to / RTL <b>all pass</b>"],
   ["Flight backends", "sim/ · flight_interface*.py · px4_bridge.py · ros2_ws/",
    "Two independent simulators (NumPy, MuJoCo with ray-cast sensors) behind one FlightInterface; a PX4 bridge with NED/FRD conversions.",
-   "Same code on both sims; <b>PX4 written, not run</b>"],
+   "Same code on both sims; <b>PX4 SITL hover passes</b>"],
 ];
 $("#cards").append(...CARDS.map(([t, f, p, r]) => h("div", { class: "card" }, `<h4>${t}</h4><div class="file">${f}</div><p>${p}</p><div class="res">${r}</div>`)));
 
@@ -439,11 +439,11 @@ const TASKS = [
   ["1.9", "Random airframes", "done", "20/20 (target ≥ 90 %)"],
   ["1.10", "Test suite", "done", "74 tests pass"],
   ["Phase 2: second simulator, ROS 2 + PX4"],
-  ["2.1", "Dev setup script (ROS 2 Jazzy, PX4, Gazebo)", "written", "needs Ubuntu + sudo"],
-  ["2.2", "sar_interfaces messages", "written", "not built"],
-  ["2.3", "PX4 flight interface (px4_msgs)", "written", "message logic unit-tested; node not run"],
+  ["2.1", "Dev setup script (ROS 2 Jazzy, PX4, Gazebo)", "done", "run in WSL 2 Ubuntu 24.04; PX4 v1.17.0 (v1.15 lacks 24.04 support)"],
+  ["2.2", "sar_interfaces messages", "done", "built with colcon"],
+  ["2.3", "PX4 flight interface (px4_msgs)", "done", "PX4 SITL x500: arm, climb 2 m, hover within 4 cm, land, disarm"],
   ["2.4", "ENU/FLU ↔ NED/FRD frames", "done", "round-trip tests"],
-  ["2.5", "ROS 2 node + launch file", "written", "not run"],
+  ["2.5", "ROS 2 node + launch file", "written", "built; not yet run on PX4"],
   ["2.6", "Two airframes in a second simulator", "sub", "MuJoCo instead of Gazebo"],
   ["2.7", "Two-drone trial in the second simulator", "sub", "MuJoCo: all 5 criteria pass"],
   ["2.8", "Random airframes in the second simulator", "sub", "MuJoCo: 8/8"],

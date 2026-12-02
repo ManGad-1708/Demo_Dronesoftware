@@ -1,12 +1,14 @@
 """PX4 backend of ``sar_autonomy.FlightInterface`` over uXRCE-DDS (BUILD_PLAN 2.3).
 
-NOT RUN on the development machine (Windows, no ROS 2 / PX4). All message
-contents come from ``sar_autonomy.px4_bridge``, which is unit-tested there;
-this file only moves them between ROS topics and the core.
+All message contents come from ``sar_autonomy.px4_bridge`` (unit-tested without ROS);
+this file only moves them between ROS topics and the core. Tested against PX4 v1.17 SITL
+(Gazebo Harmonic x500) on ROS 2 Jazzy.
 
-Topics (PX4 v1.15, default namespace):
+Topics (default namespace):
   out: /fmu/in/offboard_control_mode, /fmu/in/vehicle_rates_setpoint, /fmu/in/vehicle_command
-  in:  /fmu/out/vehicle_odometry, /fmu/out/vehicle_status, /fmu/out/sensor_combined
+  in:  /fmu/out/vehicle_odometry, /fmu/out/vehicle_status[_vN], /fmu/out/sensor_combined
+Since PX4 v1.16, a message with MESSAGE_VERSION > 0 is published on "<topic>_v<N>"
+(v1.17: vehicle_status_v1); ``topic()`` derives the name from the px4_msgs in use.
 """
 from __future__ import annotations
 
@@ -32,6 +34,12 @@ PX4_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=Durab
                      history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
+def topic(base: str, msg_type) -> str:
+    """PX4 >= 1.16 suffixes versioned messages' topics with _v<N>; older px4_msgs have no version."""
+    v = int(getattr(msg_type, "MESSAGE_VERSION", 0) or 0)
+    return f"{base}_v{v}" if v > 0 else base
+
+
 def _fill(msg, fields: dict):
     for k, v in fields.items():
         setattr(msg, k, v)
@@ -49,12 +57,17 @@ class Px4DdsFlightInterface(FlightInterface):
         self._params_source = params_source or (lambda: {})
         self._devices = devices or []
         self._last = (0.0, np.zeros(3))
-        self.pub_mode = node.create_publisher(OffboardControlMode, "/fmu/in/offboard_control_mode", PX4_QOS)
-        self.pub_rates = node.create_publisher(VehicleRatesSetpoint, "/fmu/in/vehicle_rates_setpoint", PX4_QOS)
-        self.pub_cmd = node.create_publisher(VehicleCommand, "/fmu/in/vehicle_command", PX4_QOS)
-        node.create_subscription(VehicleOdometry, "/fmu/out/vehicle_odometry", self._on_odom, PX4_QOS)
-        node.create_subscription(VehicleStatus, "/fmu/out/vehicle_status", self._on_status, PX4_QOS)
-        node.create_subscription(SensorCombined, "/fmu/out/sensor_combined", self._on_imu, PX4_QOS)
+        self.pub_mode = node.create_publisher(
+            OffboardControlMode, topic("/fmu/in/offboard_control_mode", OffboardControlMode), PX4_QOS)
+        self.pub_rates = node.create_publisher(
+            VehicleRatesSetpoint, topic("/fmu/in/vehicle_rates_setpoint", VehicleRatesSetpoint), PX4_QOS)
+        self.pub_cmd = node.create_publisher(VehicleCommand, topic("/fmu/in/vehicle_command", VehicleCommand), PX4_QOS)
+        node.create_subscription(VehicleOdometry, topic("/fmu/out/vehicle_odometry", VehicleOdometry),
+                                 self._on_odom, PX4_QOS)
+        node.create_subscription(VehicleStatus, topic("/fmu/out/vehicle_status", VehicleStatus),
+                                 self._on_status, PX4_QOS)
+        node.create_subscription(SensorCombined, topic("/fmu/out/sensor_combined", SensorCombined),
+                                 self._on_imu, PX4_QOS)
         self._t_next = time.monotonic()
 
     # --- callbacks ---------------------------------------------------------------
@@ -72,7 +85,7 @@ class Px4DdsFlightInterface(FlightInterface):
 
     # --- FlightInterface ---------------------------------------------------------
     def autopilot_version(self) -> dict:
-        return {"autopilot": "PX4", "version": "1.15", "capabilities": ["OFFBOARD", "CTBR"]}
+        return {"autopilot": "PX4", "version": "1.17", "capabilities": ["OFFBOARD", "CTBR"]}
 
     def params(self) -> dict:
         return bridge.params_from_px4(self._params_source())
@@ -88,8 +101,26 @@ class Px4DdsFlightInterface(FlightInterface):
         self.pub_cmd.publish(_fill(VehicleCommand(), bridge.offboard_mode_command(t)))
         self.pub_cmd.publish(_fill(VehicleCommand(), bridge.arm_command(t, True)))
 
-    def disarm(self) -> None:
-        self.pub_cmd.publish(_fill(VehicleCommand(), bridge.arm_command(self._now(), False)))
+    @property
+    def armed(self) -> bool | None:
+        if self._status is None:
+            return None
+        return self._status.arming_state == VehicleStatus.ARMING_STATE_ARMED
+
+    def disarm(self, timeout: float = 5.0) -> bool:
+        """Disarm once PX4's land detector agrees: keep idle thrust streaming and repeat the
+        command until vehicle_status reports disarmed (PX4 denies it while 'not landed')."""
+        t_end = time.monotonic() + timeout
+        t_cmd = 0.0
+        while time.monotonic() < t_end:
+            self.send_ctbr(0.0, np.zeros(3))
+            if time.monotonic() >= t_cmd:
+                self.pub_cmd.publish(_fill(VehicleCommand(), bridge.arm_command(self._now(), False)))
+                t_cmd = time.monotonic() + 0.5
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+            if self.armed is False:
+                return True
+        return False
 
     def send_ctbr(self, thrust_norm: float, rates: np.ndarray) -> None:
         t = self._now()

@@ -362,19 +362,21 @@ test (ROS bags + PX4 ulog).
 ## 12. Status and deviations on the development machine (2026-12-02)
 
 The development machine is Windows 11 with 8 cores, no NVIDIA GPU, and MuJoCo 4 installed.
-PX4 SITL, Gazebo and ROS 2 need Ubuntu (WSL 2 is present but would need `sudo` installs), so
-Phases 2–4 were built and gated on **MuJoCo** as the second simulator. The core is unchanged
+PX4 SITL, Gazebo and ROS 2 need Ubuntu, so Phases 2–4 were first built and gated on **MuJoCo** as
+the second simulator. The PX4 toolchain was then installed in a WSL 2 `Ubuntu-24.04` distro
+(ROS 2 Jazzy, PX4 v1.17.0, Gazebo Harmonic 8.15, Micro XRCE-DDS Agent 2.4.3) and the CTBR
+bridge was flown on PX4 SITL. The core is unchanged
 between simulators: only the backend behind `FlightInterface` differs.
 
 | Task | How it was done here | Evidence |
 | --- | --- | --- |
 | 1.1–1.10 | as specified (deviations in §3.4 and under §4) | `results/trial_report.md`, `results/random_airframes.md` |
-| 2.1 | `scripts/setup_dev.sh` + `Makefile` written; **not run** | — |
-| 2.2 | `ros2_ws/src/sar_interfaces` messages written; **not built** | — |
-| 2.3 | message logic in `sar_autonomy/px4_bridge.py` (unit-tested); rclpy node in `ros2_ws/src/flight_interface_px4` **not run** | `tests/test_px4_bridge.py` |
+| 2.1 | `scripts/setup_dev.sh` run in WSL 2 Ubuntu-24.04. **PX4 pinned to v1.17.0, not v1.15**: v1.15's `Tools/setup/ubuntu.sh` does not support 24.04 (Gazebo Classic 11, `pip --user`); v1.17 targets 24.04 + Gazebo Harmonic. PX4 Python deps installed with Ubuntu's numpy kept (`numpy==1.26.4`, `pandas<3` constraint); apt/curl forced to IPv4 on a network with broken IPv6 | `scripts/setup_dev.sh` |
+| 2.2 | `ros2_ws/src/sar_interfaces` built (colcon, with `px4_msgs` release/1.17) | — |
+| 2.3 | PX4 v1.17 SITL (Gazebo x500, headless): arm, offboard, climb 2.00 m, hover 0.02–0.04 m from target, land, disarm through the CTBR bridge. Changes: versioned topic names (`/fmu/out/vehicle_status_v1` since PX4 1.16, derived from `MESSAGE_VERSION`); `disarm()` keeps idle thrust and retries until PX4's land detector allows it | `scripts/px4_sitl_hover.sh`, `tests/test_px4_bridge.py` |
 | 2.4 | `sar_autonomy/frames.py`, round-trip tests | `tests/test_frames.py` |
-| 2.5 | one thin node (`sar_autonomy_node`) + launch file; **not run** | — |
-| 2.6–2.8 | MuJoCo backend (`sim/mujoco_sim.py`): independent integrator, contacts, filter-actuator motor lag; Drone A + Drone B; two-drone trial and random airframes on it | `results/trial_report_mujoco.md`, `results/random_airframes_mujoco.md` |
+| 2.5 | one thin node (`sar_autonomy_node`) + launch file; built, **not yet run** on PX4 | — |
+| 2.6–2.8 | (Gazebo two-airframe trial not run yet.) MuJoCo backend (`sim/mujoco_sim.py`): independent integrator, contacts, filter-actuator motor lag; Drone A + Drone B; two-drone trial and random airframes on it | `results/trial_report_mujoco.md`, `results/random_airframes_mujoco.md` |
 | 2.9 | not done (optional) | — |
 | 3.1 | ray-cast sensor models against the MuJoCo world: depth camera, 3-D LiDAR, thermal camera, GNSS, drifting odometry (`sim/mujoco_sensors.py`) | `tests/test_mujoco.py` |
 | 3.2–3.3 | OpenVINS / FAST-LIO2 cannot run here: the simulator's drifting odometry stands in for them; `estimation.py` fuses it with GNSS (anchor, freeze on loss, slew-limited re-acquisition) | `results/phase3_report.md` §4 |

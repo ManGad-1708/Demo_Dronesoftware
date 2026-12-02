@@ -50,8 +50,8 @@
       <div class="tile"><div class="tile-l">Hover thrust identification error</div><div class="tile-v">≤ 0.1 %</div><div class="tile-s">latency within 8 ms of truth</div></div>
     </div>
     <p class="note">All results are from simulation: a NumPy rigid-body simulator and an independent
-      <strong>MuJoCo</strong> backend (used in place of PX4 SITL + Gazebo). The PX4 / ROS 2 packages are
-      written but have not been run yet. See <a href="#status">task status</a>.</p>
+      <strong>MuJoCo</strong> backend for the Phase 2–4 gates. The PX4 path also runs: in PX4 v1.17 SITL with Gazebo,
+      the same CTBR bridge arms, climbs, hovers within 4 cm and lands an x500. See <a href="#status">task status</a>.</p>
   </div>
 </section>
 
@@ -132,7 +132,7 @@
         <!-- backends -->
         <g class="d-box d-be"><rect x="640" y="318" width="140" height="64" rx="8"/><text x="710" y="345">NumPy sim</text><text x="710" y="364" class="d-s">Phase 1</text></g>
         <g class="d-box d-be"><rect x="795" y="318" width="140" height="64" rx="8"/><text x="865" y="345">MuJoCo</text><text x="865" y="364" class="d-s">Phases 2–4</text></g>
-        <g class="d-box d-be d-dim"><rect x="950" y="318" width="140" height="64" rx="8"/><text x="1020" y="345">PX4 / ROS 2</text><text x="1020" y="364" class="d-s">written, not run</text></g>
+        <g class="d-box d-be"><rect x="950" y="318" width="140" height="64" rx="8"/><text x="1020" y="345">PX4 SITL</text><text x="1020" y="364" class="d-s">hover test passes</text></g>
         <path d="M1020 262 V290 H710 V316" class="d-line" marker-end="url(#ah)"/>
         <path d="M865 290 V316" class="d-line" marker-end="url(#ah)"/>
         <path d="M1020 290 V316" class="d-line" marker-end="url(#ah)"/>
@@ -355,7 +355,7 @@
 
     <h3 class="mt">Known limitations</h3>
     <ul class="plain">
-      <li>All results are in simulation. MuJoCo stands in for PX4 SITL + Gazebo; the PX4 bridge's message logic is unit-tested, but the ROS 2 nodes have not been built or run.</li>
+      <li>All results are in simulation. The Phase 2–4 gates ran on MuJoCo; on PX4 SITL + Gazebo only the CTBR hover test has run so far (arm, climb 2 m, hover within 4 cm, land, disarm). The two-drone trial and SAR missions have not been flown on PX4 yet.</li>
       <li>Simulated drifting odometry stands in for real visual-inertial / LiDAR-inertial odometry (OpenVINS, FAST-LIO2).</li>
       <li>RGB detections come from an emulator with a detector-like error model; a trained YOLO model is still needed (no GPU or labelled dataset was available).</li>
       <li>Obstacle clearance: three courses came within 2–3 cm of the drone's radius without contact.</li>
