@@ -6,18 +6,18 @@ from conftest import ROOT
 
 pytest.importorskip("mujoco")
 
-from sar_autonomy.discovery import discover, load_descriptor  # noqa: E402
-from sar_autonomy.flight_interface import SimFlightInterface  # noqa: E402
-from sar_autonomy.onboarding import Onboarding  # noqa: E402
-from sar_autonomy.sensors import Extrinsics, camera_rays, pixel_ray, to_world_points  # noqa: E402
-from sar_autonomy.sim import SimFirmware, drone_a, drone_b  # noqa: E402
-from sar_autonomy.sim.mujoco_sensors import (  # noqa: E402
+from sar_autonomy.discovery import discover, load_descriptor
+from sar_autonomy.flight_interface import SimFlightInterface
+from sar_autonomy.onboarding import Onboarding
+from sar_autonomy.sensors import Extrinsics, camera_rays, pixel_ray, to_world_points
+from sar_autonomy.sim import SimFirmware, drone_a, drone_b
+from sar_autonomy.sim.mujoco_sensors import (
     DepthCameraSim,
     LidarSim,
     Mount,
     ThermalCameraSim,
 )
-from sar_autonomy.sim.mujoco_sim import Box, MujocoMultirotorSim, Person, WorldSpec  # noqa: E402
+from sar_autonomy.sim.mujoco_sim import Box, MujocoMultirotorSim, Person, WorldSpec
 
 
 def _fi(af, **kw):
@@ -43,7 +43,7 @@ def test_open_loop_hover_and_rate_step(make):
 def test_starts_on_ground_and_records_collisions():
     af = drone_a()
     world = WorldSpec(boxes=[Box((1.5, 0, 1.0), (0.1, 2.0, 1.0), name="wall")])
-    fi, sim = _fi(af, world=world)
+    _, sim = _fi(af, world=world)
     assert sim.on_ground and abs(sim.p[2]) < 1e-6 and not sim.collisions
     sim2 = MujocoMultirotorSim(af, world=world, p0=(0, 0, 1.0), airborne=True)
     sim2.data.qvel[0] = 3.0                         # coast into the wall

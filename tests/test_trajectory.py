@@ -27,7 +27,7 @@ def test_trajectory_limits_stops_and_continuity():
     lim = Limits(v_h=4.0, a_h=2.5, v_v=1.0, a_v=1.0)
     wps = [[0, 0, 0], [0, 0, 2], [20, 0, 2], [20, 8, 2], [0, 8, 3]]
     traj = Trajectory(wps, lim, yaw_mode="velocity")
-    ts, p, v, a = _sweep(traj)
+    _ts, p, v, a = _sweep(traj)
     vh, vz = np.linalg.norm(v[:, :2], axis=1), np.abs(v[:, 2])
     assert vh.max() <= lim.v_h + 1e-9 and vz.max() <= lim.v_v + 1e-9
     assert np.linalg.norm(a[:, :2], axis=1).max() <= lim.a_h + 1e-9

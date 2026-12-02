@@ -215,7 +215,7 @@ Trip if any of: position error > `max(1.0, 0.5·d_margin + 0.1·v_max)` m for > 
 
 ---
 
-## 4. Phase 1 — Adaptation core in a Python simulator  *(started)*
+## 4. Phase 1 — Adaptation core in a Python simulator  *(done: gate passes, see §12)*
 
 **Goal:** prove that the same code identifies and safely flies two very different drones
 with no hand tuning.
@@ -356,3 +356,45 @@ test (ROS bags + PX4 ulog).
    results/trial_report.md. Tell me which gate criteria pass or fail."*
 4. *"Start Phase 2: write scripts/setup_dev.sh (show me the apt commands before running
    anything with sudo), then task 2.3 and 2.4."* … continue task by task.
+
+---
+
+## 12. Status and deviations on the development machine (2026-12-02)
+
+The development machine is Windows 11 with 8 cores, no NVIDIA GPU, and MuJoCo 4 installed.
+PX4 SITL, Gazebo and ROS 2 need Ubuntu (WSL 2 is present but would need `sudo` installs), so
+Phases 2–4 were built and gated on **MuJoCo** as the second simulator. The core is unchanged
+between simulators: only the backend behind `FlightInterface` differs.
+
+| Task | How it was done here | Evidence |
+| --- | --- | --- |
+| 1.1–1.10 | as specified (deviations in §3.4 and under §4) | `results/trial_report.md`, `results/random_airframes.md` |
+| 2.1 | `scripts/setup_dev.sh` + `Makefile` written; **not run** | — |
+| 2.2 | `ros2_ws/src/sar_interfaces` messages written; **not built** | — |
+| 2.3 | message logic in `sar_autonomy/px4_bridge.py` (unit-tested); rclpy node in `ros2_ws/src/flight_interface_px4` **not run** | `tests/test_px4_bridge.py` |
+| 2.4 | `sar_autonomy/frames.py`, round-trip tests | `tests/test_frames.py` |
+| 2.5 | one thin node (`sar_autonomy_node`) + launch file; **not run** | — |
+| 2.6–2.8 | MuJoCo backend (`sim/mujoco_sim.py`): independent integrator, contacts, filter-actuator motor lag; Drone A + Drone B; two-drone trial and random airframes on it | `results/trial_report_mujoco.md`, `results/random_airframes_mujoco.md` |
+| 2.9 | not done (optional) | — |
+| 3.1 | ray-cast sensor models against the MuJoCo world: depth camera, 3-D LiDAR, thermal camera, GNSS, drifting odometry (`sim/mujoco_sensors.py`) | `tests/test_mujoco.py` |
+| 3.2–3.3 | OpenVINS / FAST-LIO2 cannot run here: the simulator's drifting odometry stands in for them; `estimation.py` fuses it with GNSS (anchor, freeze on loss, slew-limited re-acquisition) | `results/phase3_report.md` §4 |
+| 3.4 | 2-D occupancy grid of the flight band + ESDF (CPU fallback; nvblox needs NVIDIA) | `mapping.py` |
+| 3.5 | live d_sense: attenuation-model fit to floor returns (fog) + free distance ahead (clutter) | `results/phase3_report.md` §2 |
+| 3.6 | A* + clearance-preserving shortcuts + replanning instead of an EGO-Planner port; the governor slows the trajectory clock | `results/phase3_report.md` §1 |
+| 3.7 | frontier exploration (information gain per second of flight) | `results/phase3_report.md` §3 |
+| 4.1 | no GPU and no labelled dataset: a classical thermal person detector (temperature band + size check) evaluated on simulated frames; RGB detections come from an emulator with a detector-like error model, to be replaced by a trained ONNX/TensorRT model | `results/sar_report.md` |
+| 4.2–4.6 | tracking + multi-view confirmation, depth / ground-plane geolocation, behaviour tree, monitors, ground station (Python API + HTML replay), mock SAR scenarios | `results/sar_report.md`, `results/gcs_*.html` |
+| 5 | not done (optional): needs GPU training; the L1 baseline already succeeds on 100 % of random airframes | — |
+| 6 | needs hardware | — |
+
+**Spec changes while building Phases 2–4 (and why):**
+- Sensor frames are placed with the pose at their *capture* time. Using the pose at arrival
+  time smeared walls by 0.2–0.25 m at speed (50 ms latency) and closed doorways on the map.
+- The speed limiter on achieved speed (`Reference.v_limit`) runs only in missions; during
+  onboarding it fought the post-dash brake profile.
+- Planning clearance: blocked below `radius + 0.3 m`; a tight-passage mode (`radius + 0.12 m +
+  half a map cell`, 1 m/s) is used only when no path exists otherwise; shortcuts never come
+  closer to obstacles than the searched path did.
+- Known limitation: in 2 of 20 obstacle courses the closest approach was 0.21 m from the
+  drone's centre (radius 0.19 m): collision-free but tight. A larger planning margin or
+  jerk-limited replanning would add headroom.

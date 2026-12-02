@@ -7,6 +7,7 @@ and yaw in the world ENU frame. SI units.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -84,7 +85,7 @@ class Trajectory:
         self.segments: list[Segment] = []
         self.dwells: list[tuple[float, float, np.ndarray, float, float]] = []   # (t0, t1, p, yaw_a, yaw_b)
         t, yaw = 0.0, yaw0
-        for a, b in zip(pts[:-1], pts[1:]):
+        for a, b in itertools.pairwise(pts):
             d = b - a
             new_yaw = yaw
             if yaw_mode == "velocity" and np.linalg.norm(d[:2]) > 0.2:

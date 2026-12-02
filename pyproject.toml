@@ -7,10 +7,18 @@ name = "sar-autonomy"
 version = "0.1.0"
 description = "Hardware-agnostic autonomy stack for search-and-rescue multirotors"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "pyyaml>=6", "matplotlib>=3.7"]
+dependencies = ["numpy>=1.24", "pyyaml>=6", "matplotlib>=3.7", "scipy>=1.10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "ruff"]
+sim = ["mujoco>=3.1"]   # MuJoCo backend (Phases 2-4 on a machine without PX4/Gazebo)
 
 [tool.setuptools.packages.find]
 include = ["sar_autonomy*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["ros2_ws"]

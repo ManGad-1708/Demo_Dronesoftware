@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>sar_bringup</name>
+  <version>0.1.0</version>
+  <description>Launch files for the SAR autonomy stack on PX4 SITL</description>
+  <maintainer email="maintainer@example.com">sar-autonomy</maintainer>
+  <license>MIT</license>
+  <exec_depend>flight_interface_px4</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

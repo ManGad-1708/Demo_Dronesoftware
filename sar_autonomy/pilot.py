@@ -124,7 +124,7 @@ class Pilot:
     # ------------------------------------------------------------------ helpers
     def hold(self, p, seconds: float, yaw: float | None = None) -> None:
         ref = Reference(p=np.asarray(p, float), yaw=yaw_of(self.state.R) if yaw is None else yaw)
-        for _ in range(int(round(seconds / self.fi.companion_dt))):
+        for _ in range(round(seconds / self.fi.companion_dt)):
             self.cycle(ref)
 
     @property
@@ -142,7 +142,7 @@ class Pilot:
         # Only a trajectory that starts at rest can be led: one that starts in motion
         # (a brake) must follow the current state from its first sample.
         lead = self.accel_lead if np.linalg.norm(traj.sample(0.0).v) < 1e-6 else 0.0
-        n = int(round((traj.duration + lead + settle) / self.fi.companion_dt))
+        n = round((traj.duration + lead + settle) / self.fi.companion_dt)
         for _ in range(n):
             tt = self.state.t - t0
             s = traj.sample(tt - lead)

@@ -14,6 +14,7 @@ SI units; sensor frame FLU (x along the optical axis).
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections import deque
 
@@ -56,7 +57,7 @@ class VisibilityEstimator:
                 # thicker than the nearest floor the camera can see.
                 bins = np.arange(0.5, frame.max_range + 0.5, 0.5)
                 num = den = 0.0
-                for a, b in zip(bins[:-1], bins[1:]):
+                for a, b in itertools.pairwise(bins):
                     m = use & (r_exp >= a) & (r_exp < b)
                     n = int(m.sum())
                     if n < 3:

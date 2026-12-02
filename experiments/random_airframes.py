@@ -23,11 +23,18 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sar_autonomy.discovery import discover, gate_missions  # noqa: E402
-from sar_autonomy.flight_interface import SimFlightInterface  # noqa: E402
-from sar_autonomy.missions import MissionRunner, common_rectangle  # noqa: E402
-from sar_autonomy.onboarding import Onboarding  # noqa: E402
-from sar_autonomy.sim import G, MultirotorSim, SensorSpec, SimFirmware, TrueAirframe, ring_geometry  # noqa: E402
+from sar_autonomy.discovery import discover, gate_missions
+from sar_autonomy.flight_interface import SimFlightInterface
+from sar_autonomy.missions import MissionRunner, common_rectangle
+from sar_autonomy.onboarding import Onboarding
+from sar_autonomy.sim import (
+    G,
+    MultirotorSim,
+    SensorSpec,
+    SimFirmware,
+    TrueAirframe,
+    ring_geometry,
+)
 
 FRAMES = {4: ("quad_x", 45.0), 6: ("hex_x", 30.0), 8: ("octo_x", 22.5)}
 SENSOR_SUITES = [
@@ -111,11 +118,11 @@ def main() -> int:
         rows = list(ex.map(evaluate, [(i, args.seed, args.backend) for i in range(args.n)]))
     ok = sum(r["success"] for r in rows)
     lines = [f"# Random-airframe stress test ({args.backend} backend)", "",
-             f"{args.n} random airframes (seed {args.seed}); same code, no tuning. "
-             f"Wall time {(time.time() - t0) / 60:.1f} min.", "",
+             (f"{args.n} random airframes (seed {args.seed}); same code, no tuning. "
+             f"Wall time {(time.time() - t0) / 60:.1f} min."), "",
              f"**Success rate: {ok}/{args.n} = {ok / args.n:.0%}** (target >= 90 %)", "",
-             "| Airframe | Motors | Mass (kg) | TW | Obstacle sensor | u_hover error | Latency id / true (ms) "
-             "| tau id / true (ms) | drag id / true | v_max (m/s) | Course max err (m) | Result |",
+             ("| Airframe | Motors | Mass (kg) | TW | Obstacle sensor | u_hover error | Latency id / true (ms) "
+             "| tau id / true (ms) | drag id / true | v_max (m/s) | Course max err (m) | Result |"),
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         if "u_err" in r:

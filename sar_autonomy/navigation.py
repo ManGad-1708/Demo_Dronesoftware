@@ -145,7 +145,7 @@ class Navigator:
         s = self.pilot.state
         ref = Reference(p=np.asarray(p if p is not None else s.p, float).copy(),
                         yaw=yaw_of(s.R) if yaw is None else yaw)
-        for _ in range(int(round(seconds / self.fi.companion_dt))):
+        for _ in range(round(seconds / self.fi.companion_dt)):
             self._cycle(ref)
 
     def brake(self) -> None:

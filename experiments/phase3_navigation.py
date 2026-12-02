@@ -131,7 +131,7 @@ def run_handover(vm: VehicleModel) -> dict:
     af = drone_a()
     af.sensors = list(af.sensors) + [SensorSpec("fc", "gnss:ublox-m9n")]   # this variant carries GNSS
     sc = building(0)
-    fi, pl, nav, _ = setup(af, sc, vm, seed=3)
+    fi, _pl, nav, _ = setup(af, sc, vm, seed=3)
     est = HandoverEstimator()
     rows = []
 
@@ -180,24 +180,24 @@ def main() -> int:
     ok = [c for c in courses if c["result"] == "arrived" and c["collisions"] == 0 and c["trips"] == 0]
     total_coll = sum(c["collisions"] for c in courses)
     lines = ["# Phase-3 report: perception, mapping and planning (MuJoCo, Drone A)", "",
-             f"Wall time {(time.time() - t0) / 60:.1f} min. Drone A uses its identified Vehicle Model; "
-             "depth camera only, no prior map.", "", "## Gate", "", "| Criterion | Result |", "| --- | --- |",
-             f"| 3.6 Obstacle courses at governor speed, zero collisions over {args.courses} runs | "
+             (f"Wall time {(time.time() - t0) / 60:.1f} min. Drone A uses its identified Vehicle Model; "
+             "depth camera only, no prior map."), "", "## Gate", "", "| Criterion | Result |", "| --- | --- |",
+             (f"| 3.6 Obstacle courses at governor speed, zero collisions over {args.courses} runs | "
              f"{'PASS' if total_coll == 0 and len(ok) == len(courses) else 'FAIL'} ({len(ok)}/{len(courses)} reached the goal "
-             f"cleanly, {total_coll} collisions) |",
+             f"cleanly, {total_coll} collisions) |"),
              f"| 3.5 v_max drops in fog | {'PASS' if fog[2]['vlim_median'] < fog[1]['vlim_median'] < fog[0]['vlim_median'] else 'FAIL'} |",
-             f"| 3.7 Explores the test building | {'PASS' if min(e['known'] for e in expl) > 0.9 else 'FAIL'} "
-             f"(mapped {', '.join(f'{e['known']:.0%}' for e in expl)} of the floor) |",
-             f"| 3.3 Doorway handover without a jump | {'PASS' if hand['max_extra_step'] < 0.1 else 'FAIL'} "
-             f"(largest extra step {hand['max_extra_step'] * 100:.1f} cm) |", "",
+             (f"| 3.7 Explores the test building | {'PASS' if min(e['known'] for e in expl) > 0.9 else 'FAIL'} "
+             f"(mapped {', '.join(format(e['known'], '.0%') for e in expl)} of the floor) |"),
+             (f"| 3.3 Doorway handover without a jump | {'PASS' if hand['max_extra_step'] < 0.1 else 'FAIL'} "
+             f"(largest extra step {hand['max_extra_step'] * 100:.1f} cm) |"), "",
              "## 1. Obstacle courses", "",
              "| Seed | Result | Collisions | RA trips | Flight time (s) | Replans | Peak speed (m/s) | Median live v_max (m/s) | Min true clearance (m) |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for c in courses:
         lines.append(f"| {c['seed']} | {c['result']} | {c['collisions']} | {c['trips']} | {c['time']:.1f} | {c['replans']} | "
                      f"{c['peak']:.2f} | {c['vlim_median']:.2f} | {c['clearance']:.2f} |")
-    lines += ["", "Clearance is measured from the drone's centre to the nearest obstacle surface; the drone's "
-              f"own radius is {vehicle_radius(DESC):.2f} m.", "",
+    lines += ["", ("Clearance is measured from the drone's centre to the nearest obstacle surface; the drone's "
+              f"own radius is {vehicle_radius(DESC):.2f} m."), "",
               "## 2. Fog (course 0)", "",
               "| Visibility | Median live d_sense (m) | Median live v_max (m/s) | Peak speed (m/s) | Flight time (s) | Collisions |",
               "| --- | --- | --- | --- | --- | --- |"]

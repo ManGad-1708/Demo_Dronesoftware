@@ -25,28 +25,28 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sar_autonomy.discovery import discover, gate_missions, load_descriptor  # noqa: E402
-from sar_autonomy.flight_interface import SimFlightInterface  # noqa: E402
-from sar_autonomy.missions import (  # noqa: E402
+from sar_autonomy.discovery import discover, gate_missions, load_descriptor
+from sar_autonomy.flight_interface import SimFlightInterface
+from sar_autonomy.missions import (
     MissionRunner,
     common_rectangle,
     corridor_sweep,
     lawnmower,
     track_spacing,
 )
-from sar_autonomy.onboarding import Onboarding, fingerprint  # noqa: E402
-from sar_autonomy.sim import MultirotorSim, SimFirmware, drone_a, drone_b  # noqa: E402
+from sar_autonomy.onboarding import Onboarding, fingerprint
+from sar_autonomy.sim import MultirotorSim, SimFirmware, drone_a, drone_b
 
 RESULTS = ROOT / "results"
 SIM_CLASS = MultirotorSim
 SUFFIX = ""
-WIND = dict(wind=(4.0, 0.0, 0.0), gust_std=1.0)
+WIND = {"wind": (4.0, 0.0, 0.0), "gust_std": 1.0}
 
 
 def make_fi(af, seed=1, **kw):
@@ -302,11 +302,11 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
     fs, fp = rob["fp_same"], rob["fp_payload"]
     lines += ["## 4. Robustness (Drone B)", "",
               "| Test | Result |", "| --- | --- |",
-              f"| Fingerprint, same airframe | u_hover {fs.u_hover_measured:.4f} vs stored {fs.u_hover_stored:.4f} "
-              f"({fs.mismatch:.1%}) -> {'pass' if fs.passed else 'mismatch'} |",
-              f"| Fingerprint, unannounced +0.6 kg | u_hover {fp.u_hover_measured:.4f} vs stored {fp.u_hover_stored:.4f} "
+              (f"| Fingerprint, same airframe | u_hover {fs.u_hover_measured:.4f} vs stored {fs.u_hover_stored:.4f} "
+              f"({fs.mismatch:.1%}) -> {'pass' if fs.passed else 'mismatch'} |"),
+              (f"| Fingerprint, unannounced +0.6 kg | u_hover {fp.u_hover_measured:.4f} vs stored {fp.u_hover_stored:.4f} "
               f"({fp.mismatch:.1%}) -> {'pass' if fp.passed else 'mismatch: re-identified'}; new u_hover "
-              f"{fp.vm.u_hover:.4f} vs true {rob['payload_true_u_hover']:.4f} ({pct(fp.vm.u_hover, rob['payload_true_u_hover'])}) |"]
+              f"{fp.vm.u_hover:.4f} vs true {rob['payload_true_u_hover']:.4f} ({pct(fp.vm.u_hover, rob['payload_true_u_hover'])}) |")]
     for key in ("l1_on", "l1_off"):
         s = rob[key]
         lines.append(f"| {s.name} | RMS {s.rms_err:.3f} m, max {s.max_err:.2f} m, trips: "
@@ -326,10 +326,10 @@ def main() -> int:
         SIM_CLASS, SUFFIX = MujocoMultirotorSim, "_mujoco"
     RESULTS.mkdir(exist_ok=True)
     t0 = time.time()
-    rep_a = run_drone(drone_a, "drone_a.yaml", dict(motor_count=4, estimator="visual_inertial_odometry",
-                                                    indoor_search=True, outdoor_search=False, night=False), args.quick)
-    rep_b = run_drone(drone_b, "drone_b.yaml", dict(motor_count=6, estimator="lidar_inertial_odometry",
-                                                    indoor_search=True, outdoor_search=True, night=True), args.quick)
+    rep_a = run_drone(drone_a, "drone_a.yaml", {"motor_count": 4, "estimator": "visual_inertial_odometry",
+                                                    "indoor_search": True, "outdoor_search": False, "night": False}, args.quick)
+    rep_b = run_drone(drone_b, "drone_b.yaml", {"motor_count": 6, "estimator": "lidar_inertial_odometry",
+                                                    "indoor_search": True, "outdoor_search": True, "night": True}, args.quick)
     rob = robustness(rep_b, args.quick)
     for i, r in enumerate((rep_a, rep_b)):
         for j, s in enumerate(r.missions):

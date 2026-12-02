@@ -14,6 +14,7 @@ World ENU, metres.
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -77,7 +78,7 @@ class GridPlanner:
         # we are here already: let the search leave, even from inside the inflated zone
         # next to a wall (through cells with at least half the safety clearance)
         esdf = g.esdf()
-        r = int(math.ceil(1.0 / g.res))
+        r = math.ceil(1.0 / g.res)
         i0, i1, j0, j1 = max(0, s[0] - r), min(g.nx, s[0] + r + 1), max(0, s[1] - r), min(g.ny, s[1] + r + 1)
         win = blocked[i0:i1, j0:j1]
         win[esdf[i0:i1, j0:j1] >= 0.5 * r_block] = False
@@ -115,7 +116,7 @@ class GridPlanner:
         cells.reverse()
         pts = [np.asarray(start_xy, float)[:2]] + [g.center(*c) for c in cells[1:-1]] + [g.center(*t)]
         wps = self.shortcut(pts)
-        length = float(sum(np.linalg.norm(b - a) for a, b in zip(wps[:-1], wps[1:])))
+        length = float(sum(np.linalg.norm(b - a) for a, b in itertools.pairwise(wps)))
         return PlanResult(wps, cells, length, True)
 
     def _nearest_open(self, c, blocked):

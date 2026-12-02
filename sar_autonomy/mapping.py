@@ -26,7 +26,7 @@ class OccupancyGrid2D:
                  band: tuple[float, float] = (0.3, 2.6)):
         x0, y0, x1, y1 = bounds
         self.x0, self.y0, self.res = x0, y0, res
-        self.nx, self.ny = int(math.ceil((x1 - x0) / res)), int(math.ceil((y1 - y0) / res))
+        self.nx, self.ny = math.ceil((x1 - x0) / res), math.ceil((y1 - y0) / res)
         self.L = np.zeros((self.nx, self.ny), np.float32)
         self.band = band
         self._esdf: np.ndarray | None = None
@@ -113,7 +113,7 @@ class CoverageGrid:
     def __init__(self, bounds, res: float = 1.0):
         x0, y0, x1, y1 = bounds
         self.x0, self.y0, self.res = x0, y0, res
-        self.nx, self.ny = int(math.ceil((x1 - x0) / res)), int(math.ceil((y1 - y0) / res))
+        self.nx, self.ny = math.ceil((x1 - x0) / res), math.ceil((y1 - y0) / res)
         self.seen = np.zeros((self.nx, self.ny), bool)
 
     def mark(self, ground_points: np.ndarray) -> None:

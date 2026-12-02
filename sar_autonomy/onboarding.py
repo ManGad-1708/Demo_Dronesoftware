@@ -207,7 +207,7 @@ class Onboarding:
         pl.tag = tag
         n0 = len(pl.log)
         pl.hold(target, hover_s, yaw=self.yaw0)
-        k = int(round(window_s / self.fi.companion_dt))
+        k = round(window_s / self.fi.companion_dt)
         u = np.array(pl.log.u[n0:][-k:])
         r33 = np.cos(np.array(pl.log.tilt[n0:][-k:]))
         return float(np.mean(u * r33))
@@ -305,7 +305,7 @@ class Onboarding:
         """Decelerate along the current velocity at half the lateral limit, then fly home."""
         pl = self.pilot
         pl.tag = "level_out"
-        for _ in range(int(round(pl.accel_lead / self.fi.companion_dt))):
+        for _ in range(round(pl.accel_lead / self.fi.companion_dt)):
             pl.attitude(0.0, 0.0, self.yaw0, pl.state.p[2])
         pl.tag = "brake"
         s = pl.state

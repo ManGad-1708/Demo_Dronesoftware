@@ -1,9 +1,9 @@
-# Phase-1 two-drone trial report
+# Two-drone trial report (numpy simulator)
 
 Same code on two very different airframes; no hand tuning. Truth values come from the
 simulator and are used only for scoring.
 
-Wall time: 1.1 min.
+Wall time: 1.0 min.
 
 ## Gate
 
