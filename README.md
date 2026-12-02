@@ -9,7 +9,7 @@ and coming home on low battery, lost datalink, faults or operator command.
 > **Showcase website: <https://sar-autonomy.vercel.app>.** An interactive overview: architecture,
 > onboarding results, a live speed-governor calculator, a replay of the drone navigating an unknown
 > obstacle course in fog, and the search-mission replays. The source is the static site in
-> [`docs/`](docs) (open `docs/index.html` straight from disk, or redeploy with `cd docs && vercel deploy --prod`).
+> [`docs/`](docs) (open `docs/index.html` straight from disk). Every push to `main` redeploys it automatically on Vercel.
 
 > **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
 > gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for
