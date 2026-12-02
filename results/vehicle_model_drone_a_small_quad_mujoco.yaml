@@ -1,0 +1,17 @@
+u_hover: 0.24534400932776387
+tau_rate: 0.037294410929244445
+latency: 0.035
+drag_k: 0.012116361627775274
+tilt_limit_deg: 45.0
+d_sense: 5.0
+perception_latency: 0.05
+mass_est: null
+envelope_v_max: .inf
+identified_at: '2026-12-01T22:33:16+00:00'
+confidence: identified
+airframe_name: drone-a-small-quad
+derived:
+  thrust_to_weight: 4.075909588092139
+  a_max_up: 26.1762057532655
+  max_tilt_deg: 45.0
+  a_max_lat: 6.866999999999999

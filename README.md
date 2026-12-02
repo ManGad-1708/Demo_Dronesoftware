@@ -1,66 +1,300 @@
-# sar-autonomy
+# SAR Autonomy: a hardware-agnostic autonomy stack for search-and-rescue drones
 
-Hardware-agnostic autonomy stack for search-and-rescue multirotors: discover the hardware,
-measure the airframe in an automatic onboarding flight, adapt controllers and speed limits
-to it, and fly indoor/outdoor SAR missions.
+One autonomy stack that can be bolted onto **any multirotor**. It discovers the hardware, flies a
+short automatic onboarding flight to **measure the airframe**, derives every controller gain and
+speed limit from what it measured, and then flies **indoor and outdoor search-and-rescue
+missions**: mapping buildings, avoiding obstacles, finding people with depth and thermal cameras,
+and coming home on low battery, lost datalink, faults or operator command.
 
-- **BUILD_PLAN.md**: phase-by-phase plan, specs (contracts) and acceptance tests, with the
-  changes made while building and why
-- **CLAUDE.md**: rules for Claude Code working in this repo
-- **results/**: reports of every gate run (`trial_report*.md`, `random_airframes*.md`,
-  `phase3_report.md`, `sar_report.md`) and ground-station replay pages (`gcs_*.html`)
+> **Showcase website:** [`docs/index.html`](docs/index.html) has an interactive overview: architecture,
+> onboarding results, a live speed-governor calculator, a replay of the drone navigating an unknown
+> obstacle course in fog, and the search-mission replays. Open it in a browser straight from disk,
+> or serve the `docs/` folder with GitHub Pages (Settings → Pages → branch `main`, folder `/docs`).
 
-## Status
+> **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
+> gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for
+> PX4 SITL + Gazebo). The PX4 / ROS 2 packages are written and their message logic is unit-tested, but
+> they have **not been run** yet. Nothing has flown on real hardware.
 
-| Phase | State | Evidence |
+---
+
+## Contents
+
+1. [The idea](#1-the-idea)
+2. [How it works](#2-how-it-works)
+3. [Headline results](#3-headline-results)
+4. [Task-by-task status](#4-task-by-task-status)
+5. [Main components](#5-main-components)
+6. [Running it](#6-running-it)
+7. [Changes made to the plan while building, and why](#7-changes-made-to-the-plan-while-building-and-why)
+8. [Limitations and next steps](#8-limitations-and-next-steps)
+9. [Repository layout](#9-repository-layout)
+
+---
+
+## 1. The idea
+
+Most drone autonomy is tuned by hand for one airframe. Search-and-rescue teams use whatever
+drones they have: small indoor quads, heavy outdoor hexes, drones with a changed battery or an
+extra payload. This project asks: **can the same code fly all of them safely, with no hand
+tuning?**
+
+The answer it implements:
+
+- A human writes a short **drone descriptor**: frame geometry, propeller size, which sensors are
+  mounted where, a tilt limit. **No mass, no thrust curve, no gains.**
+  (See [`airframes/drone_a.yaml`](airframes/drone_a.yaml).)
+- **Discovery** probes the flight controller and sensors and writes a **Capability Manifest**:
+  what the drone has, which estimator to use, and which missions it may fly.
+- An automatic **onboarding flight** (about 90 s) measures what matters: hover thrust, command
+  latency, rate-loop lag and drag. These go into a **Vehicle Model**.
+- **Every** controller gain, acceleration limit and speed limit is computed from the Vehicle Model.
+  A better sensor, more thrust or lower latency raises the limits automatically; a heavier
+  payload or a laggier airframe lowers them.
+- A **pre-flight fingerprint** (a few seconds of hover before every flight) checks the drone is
+  still the one that was measured, and re-identifies it if not.
+
+## 2. How it works
+
+```mermaid
+flowchart LR
+  subgraph once["Once per airframe"]
+    D[Drone descriptor<br/>human-written YAML] --> DI[Discovery] --> M[Capability manifest] --> O[Onboarding flight<br/>system identification] --> VM[Vehicle model]
+  end
+  subgraph loop["Every flight, 100 Hz"]
+    SM[SAR mission<br/>behaviour tree + monitors] --> N[Navigation<br/>map, plan, explore] --> G[Speed governor] --> C[Controller + L1] --> RA[Runtime assurance] --> FI[FlightInterface]
+  end
+  P[Perception<br/>depth/LiDAR → map, sensing range<br/>thermal/RGB → victims] --> N
+  P --> SM
+  P --> G
+  M -- mission gating --> SM
+  VM -- every gain and limit --> G
+  VM --> C
+  VM --> RA
+  FI --> S1[NumPy sim]
+  FI --> S2[MuJoCo]
+  FI --> S3[PX4 / ROS 2<br/>written, not run]
+```
+
+- **Control** is by collective thrust + body rates (CTBR), the lowest common interface every
+  flight controller offers. An **L1 adaptive** term estimates unmodelled forces (wind, payload,
+  wrong drag) and cancels them.
+- **Runtime assurance** (a Simplex architecture) watches tracking error, tilt, NaNs and estimator
+  health. If any bound is crossed it switches to a conservative hold-position controller and tells
+  the mission layer, which decides whether to resume, return or land.
+- The **speed governor** enforces one rule: *the drone must always be able to stop inside what it
+  can currently see*, `v·t_react + v²/(2·a_brake) ≤ d_sense − 1 m`. The sensing range `d_sense` is
+  measured live, so fog or clutter slows the drone down by itself.
+- **Navigation** builds a 2-D occupancy map and distance field from depth or LiDAR frames, plans
+  with A* plus clearance-preserving shortcuts, re-checks the path four times a second, and explores
+  unknown buildings by flying to frontiers (the edge between mapped and unmapped space).
+- **The SAR mission** is a behaviour tree: pre-flight fingerprint → takeoff → search (frontier
+  exploration indoors, lawnmower coverage outdoors) → candidate → re-observe from a second viewpoint
+  → confirm → report → resume. Monitors for battery, datalink, faults, operator commands and the
+  time budget can interrupt it at any point.
+- **Everything above the `FlightInterface` is identical** on every backend. Autonomy code is not
+  allowed to import the simulator; a test enforces this.
+
+## 3. Headline results
+
+All from simulation. Ground truth is used only for scoring, never by the autonomy code.
+
+| What | Result | Report |
 | --- | --- | --- |
-| 1 Adaptation core (numpy simulator) | done, gate passes | `results/trial_report.md`, `results/random_airframes.md` (20/20) |
-| 2 Second simulator | done on **MuJoCo** in place of PX4 SITL + Gazebo; gate passes | `results/trial_report_mujoco.md`, `results/random_airframes_mujoco.md` |
-| 2 ROS 2 / PX4 packages | written, PX4 message logic unit-tested; **not run** (needs Ubuntu + ROS 2 + PX4) | `sar_autonomy/px4_bridge.py`, `ros2_ws/`, `scripts/setup_dev.sh` |
-| 3 Perception, mapping, planning | done on MuJoCo; gate passes | `results/phase3_report.md` |
-| 4 SAR mission layer | done on MuJoCo | `results/sar_report.md`, `results/gcs_*.html` |
-| 5 Learned adaptation (optional) | not started | needs GPU training; L1 baseline already 100 % on random airframes |
-| 6 Real hardware | not started | needs airframes, Pixhawk, Jetson, safety pilot |
+| Hover-thrust identification, two very different drones | within **0.1 %** of truth; thrust-to-weight within 0.1 % | [`trial_report_mujoco.md`](results/trial_report_mujoco.md) |
+| Latency identification | within **2–8 ms** of truth on every airframe | same, plus random airframes |
+| Random quads / hexes / octos (0.65–7.7 kg, thrust-to-weight 1.8–5), no tuning | **20 / 20** (NumPy), **8 / 8** (MuJoCo); target ≥ 90 % | [`random_airframes.md`](results/random_airframes.md), [`random_airframes_mujoco.md`](results/random_airframes_mujoco.md) |
+| Unannounced +0.6 kg payload | fingerprint flags a 14 % hover-thrust change and re-identifies (0.6036 vs truth 0.6037) | [`trial_report_mujoco.md`](results/trial_report_mujoco.md) |
+| L1 adaptive control in 4 m/s wind + gusts | RMS error **0.40 m** with L1 vs 0.51 m without (which tripped runtime assurance) | same |
+| Unknown obstacle courses, depth camera only, no prior map | **20 / 20** arrived, **0 collisions** | [`phase3_report.md`](results/phase3_report.md) |
+| Speed limit in fog (same course) | **5.81 → 2.77 → 1.47 m/s** in clear air / 8 m / 5 m visibility | same |
+| Frontier exploration of 3 test buildings (400 s) | **99.4–99.5 %** of the floor mapped, 0 collisions | same |
+| Flying out of and back into a building (GNSS lost indoors) | largest position-estimate jump **6 cm** | same |
+| Mock SAR missions (5 buildings, 4 open fields with hot decoys) | **39 / 40 victims found (98 %)**, mean position error **0.17 m**, **0 collisions** in 13 missions | [`sar_report.md`](results/sar_report.md) |
+| Injected events: low battery, datalink loss, estimator fault, operator pause / go-to / RTL | **all handled correctly** | same |
+| Thermal person detector (classical) on simulated frames | precision **0.91**, recall **0.99** | same |
 
-The same autonomy code flies on both simulators; only the backend behind
-`FlightInterface` changes. Nothing in `sar_autonomy/` (outside `sim/` and the two
-simulator flight interfaces) may import the simulator: `tests/test_starter.py::test_no_sim_leak`.
+Ground-station replays of a full indoor and outdoor mission:
+[`results/gcs_indoor.html`](results/gcs_indoor.html), [`results/gcs_outdoor.html`](results/gcs_outdoor.html).
 
-## Quick start (Windows or Linux)
+## 4. Task-by-task status
+
+The full plan, with the specs every phase relies on, is in [`BUILD_PLAN.md`](BUILD_PLAN.md).
+Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code written, not run · ⬜ not done.
+
+### Phase 1: adaptation core in a Python simulator ✅ gate passes
+
+| Task | What | Status | Notes |
+| --- | --- | --- | --- |
+| 1.1 | `vehicle_model.py`: Vehicle Model dataclass, defaults, derived fields, YAML | ✅ | round-trip test |
+| 1.2 | `governor.py`: speed limit from stopping distance, drag, envelope, mode cap | ✅ | matches the plan's three reference values |
+| 1.3 | `control.py`: CTBR position controller + L1 adaptive term + attitude mode | ✅ | hover test passes; vertical gain changed (see §7) |
+| 1.4 | `assurance.py`: runtime assurance (Simplex) | ✅ | NaN / large-error trips, fallback holds |
+| 1.5 | `onboarding.py`: system-identification flight + pre-flight fingerprint | ✅ | second-order rate fit (see §7) |
+| 1.6 | `trajectory.py`: trapezoidal velocity profiles | ✅ | never exceeds limits |
+| 1.7 | `missions.py`: 100 Hz mission runner; rectangle, corridor sweep, lawnmower | ✅ | runs on both drones |
+| 1.8 | `experiments/two_drone_trial.py`: the Phase-1 gate | ✅ | all 5 criteria pass |
+| 1.9 | `experiments/random_airframes.py`: 20 random airframes | ✅ | 20 / 20 |
+| 1.10 | test suite | ✅ | 74 tests pass |
+
+### Phase 2: second simulator, ROS 2 + PX4
+
+| Task | What | Status | Notes |
+| --- | --- | --- | --- |
+| 2.1 | `scripts/setup_dev.sh` (ROS 2 Jazzy, PX4, Gazebo, XRCE-DDS) + `Makefile` | 📝 | needs Ubuntu 24.04 + `sudo`; prints every `sudo` command and asks first |
+| 2.2 | `sar_interfaces` messages | 📝 | not built |
+| 2.3 | PX4 flight interface over `px4_msgs` | 📝 | message logic in `px4_bridge.py` is unit-tested; the rclpy node has not run |
+| 2.4 | ENU/FLU ↔ NED/FRD frame conversions | ✅ | round-trip tests |
+| 2.5 | ROS 2 node + launch file | 📝 | not run |
+| 2.6 | Two airframes in the second simulator | 🔁 | **MuJoCo** instead of Gazebo (no Ubuntu / `sudo` on the dev machine) |
+| 2.7 | Two-drone trial in the second simulator | 🔁 | MuJoCo: all 5 criteria pass |
+| 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 |
+| 2.9 | ArduPilot backend (optional) | ⬜ | optional in the plan |
+
+### Phase 3: perception, estimation, mapping, planning ✅ gate passes (on MuJoCo)
+
+| Task | What | Status | Notes |
+| --- | --- | --- | --- |
+| 3.1 | Sensor models | 🔁 | ray-cast depth camera, 3-D LiDAR, thermal camera, GNSS and drifting odometry in MuJoCo, instead of Gazebo plugins |
+| 3.2 | Visual / LiDAR-inertial odometry | 🔁 | simulated drifting odometry stands in for OpenVINS / FAST-LIO2 |
+| 3.3 | Indoor/outdoor GNSS handover | ✅ | 6 cm largest jump |
+| 3.4 | Local map + coverage grid | 🔁 | 2-D occupancy grid + distance field on CPU (nvblox needs an NVIDIA GPU) |
+| 3.5 | Live sensing range + online governor | ✅ | speed limit drops in fog |
+| 3.6 | Local planner: 20 courses, zero collisions | 🔁 | A* + shortcuts + replanning instead of an EGO-Planner port; 20 / 20 |
+| 3.7 | Frontier exploration | ✅ | 99 %+ of each building |
+
+### Phase 4: search-and-rescue mission layer ✅ gate passes (on MuJoCo)
+
+| Task | What | Status | Notes |
+| --- | --- | --- | --- |
+| 4.1 | Trained YOLO detector (RGB + thermal) | 🔁 | no GPU or labelled dataset: classical thermal detector (P 0.91 / R 0.99) + an RGB detector emulator with a realistic error model |
+| 4.2 | Tracking, multi-view confirmation, geolocation | ✅ | mean error 0.17 m (target < 2 m) |
+| 4.3 | Mission behaviour tree | ✅ | Python behaviour tree (`bt.py`) |
+| 4.4 | Battery / datalink / fault / operator monitors | ✅ | all four injections pass |
+| 4.5 | Ground station | ✅ | Python API + self-contained HTML replay |
+| 4.6 | Mock SAR scenarios (≥ 90 % found, 0 collisions) | 🔁 | MuJoCo instead of Gazebo: 98 % found, 0 collisions |
+
+### Phases 5–6
+
+| Phase | Status | Notes |
+| --- | --- | --- |
+| 5 Learned adaptation (optional) | ⬜ | needs GPU training; the L1 baseline already flies 100 % of random airframes |
+| 6 Real hardware | ⬜ | needs airframes, a Pixhawk, a companion computer and a safety pilot |
+
+## 5. Main components
+
+All core logic is in [`sar_autonomy/`](sar_autonomy) and is ROS-free, so it runs and is tested anywhere.
+
+| Component | Files | What it does |
+| --- | --- | --- |
+| Discovery | `discovery.py` | Probes flight controller and sensors → Capability Manifest; picks the estimator; gates missions (indoor needs depth/LiDAR, outdoor needs GNSS, high-speed needs forward sensing **and** thrust-to-weight ≥ 2, night needs thermal). |
+| Vehicle Model | `vehicle_model.py` | The single source for every gain and limit: hover thrust, thrust-to-weight, latency, rate-loop lag, drag, tilt and acceleration limits, sensing range. Saved as YAML. |
+| Onboarding | `onboarding.py` | Lift-off ramp → hover → rate doublets (second-order + delay fit) → climb pulse cross-check → level dash (drag fit) → envelope ramp at 30 / 60 / 80 %. Aborts safely if runtime assurance trips. Fingerprint before every flight. |
+| Controller + L1 | `control.py`, `pilot.py`, `trajectory.py` | Position controller producing thrust + body rates, gains from the Vehicle Model; L1 adaptive disturbance estimate; trapezoidal trajectories with acceleration lead so the drone doesn't overshoot. |
+| Runtime assurance | `assurance.py` | Trips on tracking error, excess tilt, NaNs or an unhealthy estimator; switches to a hold-position fallback with halved gains. |
+| Speed governor | `governor.py` | Stopping-distance speed limit, capped by drag-limited top speed, the onboarding envelope and a 5 m/s cap when high-speed mode is gated off. |
+| Perception | `sensors.py`, `perception.py` | Range images and thermal frames; live sensing range from how quickly valid depth returns drop off with distance (fog) and free distance ahead (clutter). |
+| Mapping | `mapping.py` | Log-odds 2-D occupancy grid of the flight band, distance field (ESDF), coverage grid. Every frame is placed with its **capture-time** pose. |
+| Planning + navigation | `planning.py`, `navigation.py` | A* with clearance costs and shortcuts that never get closer to obstacles than the searched path; tight-passage mode for doorways; replanning; stall watchdog; frontier selection by information gain per second. |
+| Estimation | `estimation.py` | Odometry + GNSS: anchor when GNSS is good, freeze the correction when it's lost, slew-limited re-acquisition so the estimate never jumps. |
+| Victim detection + tracking | `perception_sar.py` | Classical thermal person detector (temperature band + expected size, rejects hotter objects); depth or ground-plane geolocation; tracker that confirms only from several viewpoints or both sensors. |
+| Mission | `bt.py`, `sar_mission.py` | Behaviour tree and monitors (battery return-to-home with energy-to-home + reserve, datalink loss, faults, operator, time budget); breadcrumb retrace and safe landing spot on return. |
+| Ground station | `gcs.py` | Operator commands over a link that can drop; detections feed; self-contained HTML replay page. |
+| Flight backends | `flight_interface.py`, `flight_interface_mujoco.py`, `sim/` | NumPy rigid-body simulator with a firmware stand-in; MuJoCo simulator with motor lag, drag, contacts, battery model and ray-cast sensors; test worlds (buildings, obstacle courses, open fields). |
+| PX4 bridge | `frames.py`, `px4_bridge.py`, `ros2_ws/` | ENU/FLU ↔ NED/FRD conversions, `OffboardControlMode` / `VehicleRatesSetpoint` / `VehicleCommand` construction, odometry parsing; rclpy node and launch file. |
+
+## 6. Running it
+
+Python ≥ 3.10. MuJoCo is optional (only needed for the `--backend mujoco` runs and Phases 3–4).
 
 ```bash
 python -m venv --system-site-packages .venv      # system site packages: reuse an installed MuJoCo
-.venv/Scripts/python -m pip install -e .[dev]    # Linux: .venv/bin/python
-.venv/Scripts/python -m pytest -q                # ~2 min
+.venv/Scripts/python -m pip install -e .[dev]    # Linux/macOS: .venv/bin/python
+.venv/Scripts/python -m pytest -q                # 74 tests, about 2 min
 ```
-
-## Experiments
 
 | Command | What it shows | Wall time (8 cores) |
 | --- | --- | --- |
 | `python experiments/two_drone_trial.py` | Phase-1 gate: discover, onboard, fly, robustness | ~1 min |
 | `python experiments/two_drone_trial.py --backend mujoco` | the same on MuJoCo | ~1 min |
-| `python experiments/random_airframes.py [--backend mujoco]` | 20 random quads/hexes/octos | ~2 min |
+| `python experiments/random_airframes.py [--backend mujoco]` | random quads / hexes / octos | ~2 min |
 | `python experiments/phase3_navigation.py` | obstacle courses, fog, exploration, GNSS handover | ~2 min |
 | `python experiments/sar_scenarios.py` | mock SAR missions, injected faults, detector evaluation | ~6 min |
+| `python experiments/export_site_data.py` | re-flies obstacle course 0 and refreshes the website's flight data | ~1 min |
 
-## Layout
+Every script writes a Markdown report (and plots) to [`results/`](results).
+
+**PX4 / ROS 2 (not yet run):** on Ubuntu 24.04, `bash scripts/setup_dev.sh` installs ROS 2 Jazzy,
+PX4 v1.15, the matching Gazebo and the XRCE-DDS agent (it prints every `sudo` command and asks
+before running it), builds `ros2_ws`, and `make px4-sitl` starts a headless simulated vehicle.
+
+## 7. Changes made to the plan while building, and why
+
+The plan's specs are treated as contracts; every change is recorded in `BUILD_PLAN.md` with its
+reason. The important ones:
+
+- **Second-order rate fit instead of first-order.** The firmware's rate loop is second order; a
+  first-order + delay fit pushed the lag into the delay and over-estimated latency by 20–44 ms
+  (failing the 15 ms criterion). The second-order fit gets latency within a few ms.
+- **Faster vertical gain** (`k_att/1.5` instead of `k_att/4`). Vertical acceleration acts through
+  thrust directly, with no attitude loop in between. With the original gain, task 1.3's own hover
+  test failed (Drone A still 2 m off after 5 s); with the new one it's 0.018 m.
+- **Acceleration lead.** The drone lags commanded acceleration by latency + rate lag + attitude lag,
+  which overshot cruise speed by ~40 %. The feed-forward is now applied that much earlier (~2 %
+  overshoot).
+- **Capture-time poses for sensor frames.** Using the pose when a frame *arrived* smeared walls by
+  0.2–0.25 m at speed and closed doorways on the map.
+- **Planning clearance and tight-passage mode.** Normal planning keeps `radius + 0.3 m`; a slow
+  (1 m/s) tight mode is used only when no other path exists, e.g. doorways.
+- **Victim confirmation.** Candidates need two hits before a detour; confirmed tracks near each other
+  are merged; RGB geolocation is cross-checked against depth.
+
+## 8. Limitations and next steps
+
+**Limitations (be aware of these before relying on any number above):**
+
+- Everything is simulation. MuJoCo replaced PX4 SITL + Gazebo; the PX4 bridge is unit-tested at the
+  message level, but the ROS 2 nodes have not been built or run.
+- Simulated drifting odometry stands in for real VIO / LIO.
+- RGB detections come from an emulator; a trained detector (e.g. YOLO on HERIDAL / SeaDronesSee,
+  licences permitting) is still needed.
+- Tightest obstacle margin: three of the 20 courses came within 2–3 cm of the drone's radius
+  (closest approaches 0.21, 0.22, 0.21 m vs a 0.19 m radius) without contact.
+- One victim missed (building 4) and one false positive (open field 2) out of 40 victims.
+
+**Next steps:**
+
+1. Run Phase 2 for real: `scripts/setup_dev.sh` on Ubuntu 24.04 (or WSL 2), then the two-drone trial
+   in PX4 SITL + Gazebo.
+2. Train and export the RGB / thermal detector (ONNX / TensorRT) and swap it in for the emulator.
+3. Replace simulated odometry with OpenVINS / FAST-LIO2.
+4. Add planning headroom (larger margin or jerk-limited replanning) for the tight courses.
+5. Hardware: bench tests, tethered hover, then the onboarding flight on a real airframe with a safety pilot.
+
+## 9. Repository layout
 
 ```
-sar_autonomy/            core, ROS-free
+sar_autonomy/            core autonomy, ROS-free
   discovery.py           probe -> Capability Manifest, mission gating
   vehicle_model.py       Vehicle Model (what onboarding measured)
-  onboarding.py          system identification sequence + pre-flight fingerprint
+  onboarding.py          system identification flight + pre-flight fingerprint
   control.py             CTBR position controller + L1 adaptive term
   governor.py            speed limit from what the drone can sense and stop within
   assurance.py           runtime assurance (Simplex) monitor + fallback
   trajectory.py, pilot.py, missions.py
   sensors.py, perception.py, mapping.py, planning.py, navigation.py, estimation.py
   perception_sar.py, bt.py, sar_mission.py, gcs.py
-  frames.py, px4_bridge.py      ENU/FLU <-> NED/FRD and PX4 message logic
-  flight_interface.py           FlightInterface + numpy-simulator backend
-  flight_interface_mujoco.py    MuJoCo backend (flight control + sensors)
-  sim/                   ground truth: numpy and MuJoCo simulators, sensor models, worlds
-experiments/             gate scripts (write to results/)
-ros2_ws/src/             ROS 2 packages for PX4 (not run on the dev machine)
+  frames.py, px4_bridge.py        ENU/FLU <-> NED/FRD and PX4 message logic
+  flight_interface.py             FlightInterface + NumPy-simulator backend
+  flight_interface_mujoco.py      MuJoCo backend (flight control + sensors)
+  sim/                   ground truth: NumPy and MuJoCo simulators, sensor models, worlds
+airframes/               drone descriptors (human-written YAML)
+experiments/             gate scripts; each writes a report to results/
+tests/                   pytest suite (74 tests)
+results/                 reports, plots, identified models, ground-station replays
+docs/                    showcase website (static; open docs/index.html)
+ros2_ws/src/             ROS 2 packages for PX4 (written, not run)
+scripts/setup_dev.sh     Ubuntu 24.04 setup for ROS 2 + PX4 + Gazebo
+BUILD_PLAN.md            phase-by-phase plan, specs, acceptance tests, status (§12)
+CLAUDE.md                rules for Claude Code working in this repo
 ```

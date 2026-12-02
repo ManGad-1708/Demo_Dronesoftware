@@ -1,0 +1,17 @@
+u_hover: 0.5284838542675341
+tau_rate: 0.09777561683532648
+latency: 0.06375
+drag_k: 0.013393640350785236
+tilt_limit_deg: 30.0
+d_sense: 20.0
+perception_latency: 0.1
+mass_est: null
+envelope_v_max: .inf
+identified_at: '2026-12-02T00:07:18+00:00'
+confidence: identified
+airframe_name: drone-b-heavy-hex
+derived:
+  thrust_to_weight: 1.8922053945923778
+  a_max_up: 6.896281428856105
+  max_tilt_deg: 29.999999999999996
+  a_max_lat: 3.9646642985251597

@@ -111,7 +111,7 @@ function crop(c,el){if(!c)return;const h=c.length,w=c[0].length;el.width=w;el.he
  c.flat().forEach((v,k)=>{const q=(v-lo)/((hi-lo)||1);im.data[k*4]=255*Math.min(1,q*1.5);im.data[k*4+1]=255*Math.max(0,q*1.5-0.5);im.data[k*4+2]=255*Math.max(0,1-q*2)*0.6;im.data[k*4+3]=255;});g.putImageData(im,0,0);}
 const dl=document.getElementById('dets');
 D.detections.forEach(d=>{const e=document.createElement('div');e.className='det';const c=document.createElement('canvas');c.className='crop';crop(d.crop,c);
- e.append(c);const t=document.createElement('div');t.innerHTML=`<b>Victim #${d.id}</b><br>(${d.x}, ${d.y}) m<br>confidence ${d.confidence} · ${d.hits} hits · ${d.sources.join('+')}<br>t = ${d.t} s`;e.append(t);dl.append(e);});
+ if(d.crop)e.append(c);const t=document.createElement('div');t.innerHTML=`<b>Victim #${d.id}</b><br>(${d.x}, ${d.y}) m<br>confidence ${d.confidence} · ${d.hits} hits · ${d.sources.join('+')}<br>t = ${d.t} s`;e.append(t);dl.append(e);});
 if(!D.detections.length)dl.textContent='No victims reported.';
 const el=document.getElementById('evs');D.events.forEach(v=>{const e=document.createElement('div');e.className='ev';e.innerHTML=`<b>${v.t}s</b>${v.text}`;el.append(e);});
 addEventListener('resize',draw);draw();

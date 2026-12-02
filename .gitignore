@@ -1,12 +1,62 @@
+# ── Python ──────────────────────────────────────────────
 __pycache__/
+*.py[cod]
 *.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ── virtual environments ────────────────────────────────
 .venv/
-results/*
-!results/*.md
-*.bag
-*.ulg
-!results/*.html
 .venv-ros/
+venv/
+env/
+
+# ── ROS 2 workspace build output ────────────────────────
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+ros2_ws/src/px4_msgs/          # cloned by scripts/setup_dev.sh
+
+# ── experiment output: keep reports, plots, models, replays; drop everything else
+results/*
+!results/.gitkeep
+!results/*.md
+!results/*.html
+!results/*.png
+!results/*.yaml
+
+# ── large or binary run artefacts (never commit) ────────
+*.bag
+*.db3
+*.mcap
+*.ulg
+*.tlog
+*.mp4
+*.avi
+*.mov
+*.pt
+*.pth
+*.onnx
+*.engine
+*.ckpt
+*.npz
+*.log
+
+# ── editors and OS ──────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── local secrets / machine-specific settings ───────────
+.env
+.env.*
+.claude/settings.local.json

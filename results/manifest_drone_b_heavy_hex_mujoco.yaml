@@ -1,0 +1,75 @@
+airframe_name: drone-b-heavy-hex
+autopilot:
+  autopilot: PX4-SITL-standin
+  version: 1.15-sim
+  capabilities:
+  - OFFBOARD
+  - CTBR
+frame_type: hex_x
+motor_count: 6
+battery_cells: 6
+sensors:
+- device_id: livox:mid360
+  bus: ethernet
+  type: lidar_3d
+  driver: livox_mid360
+  obstacle_range_m: 20.0
+  latency_s: 0.1
+  hfov_deg: 360.0
+  extrinsics:
+  - 0.0
+  - 0.0
+  - 0.12
+  - 0
+  - 0
+  - 0
+  frame: top_lidar
+- device_id: 09cb:4007
+  bus: usb
+  type: thermal
+  driver: flir_boson
+  hfov_deg: 50.0
+  extrinsics:
+  - 0.1
+  - 0.0
+  - -0.08
+  - 0
+  - 1.5708
+  - 0
+  frame: down_cam
+- device_id: 046d:0892
+  bus: usb
+  type: rgb_camera
+  driver: uvc_camera
+  hfov_deg: 78.0
+- device_id: gnss:ublox-m9n
+  bus: fc
+  type: gnss
+  driver: fc_gnss
+unknown_devices: []
+estimator: lidar_inertial_odometry
+obstacle_sensor: livox_mid360
+d_sense_m: 20.0
+perception_latency_s: 0.1
+detection_cameras:
+- type: thermal
+  driver: flir_boson
+  hfov_deg: 50.0
+- type: rgb_camera
+  driver: uvc_camera
+  hfov_deg: 78.0
+max_tilt_deg: 30.0
+missions:
+  indoor_search:
+    allowed: true
+    reason: depth source present
+  outdoor_search:
+    allowed: true
+    reason: GNSS present
+  high_speed:
+    allowed: true
+    reason: obstacle sensing present; thrust-to-weight pending onboarding
+  night:
+    allowed: true
+    reason: thermal + dark-capable navigation
+warnings: []
