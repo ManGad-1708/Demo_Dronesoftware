@@ -133,7 +133,21 @@ const STEPS = [
    "39 / 40", "victims found across 9 mock scenarios"],
 ];
 let stepI = 0;
-$("#steps").innerHTML = STEPS.map(([t, s], i) => `<li><button data-i="${i}" class="${i ? "" : "on"}"><span class="n">0${i + 1}</span><span class="t">${t}</span><span class="s">${s}</span></button></li>`).join("");
+const ICO = [
+  '<circle cx="12" cy="12" r="2"/><path d="M12 4a8 8 0 0 1 8 8M12 7.5a4.5 4.5 0 0 1 4.5 4.5M4 12a8 8 0 0 0 8 8"/>',
+  '<path d="M2 14c2.5 0 2.5-6 5-6s2.5 8 5 8 2.5-8 5-8 2.5 6 5 6"/>',
+  '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.2"/>',
+  '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h6a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h6"/>',
+  '<circle cx="12" cy="9" r="2.5"/><path d="M7.5 18c.8-3 2.4-4.5 4.5-4.5s3.7 1.5 4.5 4.5M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/>',
+];
+const icon = (i) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[i]}</svg>`;
+$("#steps").innerHTML = STEPS.map(([t, s], i) => `<li><button data-i="${i}" class="${i ? "" : "on"}">${icon(i)}<span class="n">0${i + 1}</span><span class="t">${t}</span><span class="s">${s}</span></button></li>`).join("");
+function placeStepDrone() {
+  const li = $$("#steps li")[stepI], dr = $("#step-drone");
+  if (li && dr) dr.style.left = li.offsetLeft + li.offsetWidth / 2 + "px";
+}
+addEventListener("resize", placeStepDrone);
 function showStep(i) {
   stepI = i;
   $$("#steps button").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
@@ -141,6 +155,7 @@ function showStep(i) {
   const d = $("#step-detail");
   d.innerHTML = `<div><h3>${t}</h3><div class="file">${file}</div><p>${text}</p></div><div class="metric"><div class="v">${v}</div><div class="l">${l}</div></div>`;
   d.classList.remove("fade-in"); void d.offsetWidth; d.classList.add("fade-in");
+  placeStepDrone();
 }
 $$("#steps button").forEach((b) => b.addEventListener("click", () => showStep(+b.dataset.i)));
 $("#steps").addEventListener("keydown", (e) => {
@@ -304,6 +319,49 @@ function governor(p, d = p.d) {
   const bind = Object.keys(terms).reduce((a, b) => (terms[a] <= terms[b] ? a : b));
   return { v: terms[bind], bind, terms, tReact, aBrake };
 }
+/* side view: fly at the limit toward a wall at the sensing range, react, brake, stop before the margin */
+const stopViz = (() => {
+  const svg = $("#stop-svg");
+  let st = null, t0 = 0, on = true;
+  new IntersectionObserver((e) => { on = e[0].isIntersecting; }).observe(svg);
+  function layout() {
+    const W = svg.clientWidth || 400, H = 124, d = gov.d, xmax = Math.max(d + 1.5, 6);
+    const x0 = 64, k = (W - x0 - 18) / xmax, gy = 96, dy = 48;
+    return { W, H, d, x0, k, gy, dy, X: (m) => x0 + m * k };
+  }
+  function draw(pos, pitch) {
+    if (!st) return;
+    const L = layout(), { v, tReact, aBrake } = st, dReact = v * tReact, dBrake = v > 0 ? (v * v) / (2 * aBrake) : 0;
+    svg.setAttribute("viewBox", `0 0 ${L.W} ${L.H}`);
+    const nose = L.X(pos);
+    svg.innerHTML = `<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="#8fa59a"/></pattern>
+      <linearGradient id="beam" x1="0" x2="1"><stop offset="0" stop-color="#8cc7a5" stop-opacity=".35"/><stop offset="1" stop-color="#8cc7a5" stop-opacity=".04"/></linearGradient></defs>
+      <line x1="0" x2="${L.W}" y1="${L.gy + 8}" y2="${L.gy + 8}" stroke="rgba(255,255,255,.15)" stroke-dasharray="4 5"/>
+      <polygon points="${nose},${L.dy} ${L.X(L.d)},${L.dy - 26} ${L.X(L.d)},${L.dy + 26}" fill="url(#beam)"/>
+      <line x1="${nose}" x2="${L.X(L.d)}" y1="${L.dy}" y2="${L.dy}" stroke="#8cc7a5" stroke-width="2" stroke-dasharray="2 4"/>
+      <rect x="${L.X(L.d)}" y="10" width="12" height="${L.gy - 2}" fill="url(#hatch)" stroke="#8fa59a"/>
+      <text x="${L.X(L.d) - 6}" y="20" text-anchor="end" fill="#cfe0d6" font-size="11.5" font-weight="600">obstacle at ${L.d.toFixed(1)} m</text>
+      <rect x="${L.X(0)}" y="${L.gy}" width="${Math.max(0, dReact * L.k)}" height="7" fill="#e8f2ec" rx="1.5"/>
+      <rect x="${L.X(dReact)}" y="${L.gy}" width="${Math.max(0, dBrake * L.k)}" height="7" fill="#2a8a57" rx="1.5"/>
+      <rect x="${L.X(L.d - 1)}" y="${L.gy}" width="${L.k}" height="7" fill="url(#hatch)"/>
+      <g transform="translate(${nose - 60} ${L.dy - 25}) rotate(${pitch} 60 25)" color="#ffffff"><use href="#side" width="60" height="25"/></g>`;
+  }
+  function frame(now) {
+    if (st && on && !REDUCED) {
+      const { v, tReact, aBrake } = st, tStop = tReact + (v > 0 ? v / aBrake : 0);
+      const slow = Math.max(1, tStop / 2.2), cyc = tStop * slow + 1.4;
+      const tt = (((now - t0) / 1000) % cyc) / slow;
+      let pos, pitch;
+      if (tt < tReact) { pos = v * tt; pitch = 8; }
+      else if (tt < tStop) { const b = tt - tReact; pos = v * tReact + v * b - 0.5 * aBrake * b * b; pitch = -Math.min(25, gov.tilt * 0.7); }
+      else { pos = v * tReact + (v > 0 ? (v * v) / (2 * aBrake) : 0); pitch = 0; }
+      draw(pos, pitch);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return { set(r) { st = r; t0 = performance.now(); if (REDUCED) draw(r.v * r.tReact + (r.v > 0 ? (r.v * r.v) / (2 * r.aBrake) : 0), 0); } };
+})();
 function buildSliders() {
   const host = $("#sliders");
   host.innerHTML = "";
@@ -327,6 +385,7 @@ function updateGov() {
   $("#g-terms").innerHTML = rw("stopping distance", t["stopping distance"]) + rw("drag", t.drag) + rw("mode cap", t["mode cap"]) +
     `<span>reaction time</span><b>${(r.tReact * 1000).toFixed(0)} ms</b><span>braking</span><b>${r.aBrake.toFixed(1)} m/s²</b>`;
   drawGovChart();
+  stopViz.set(r);
 }
 function drawGovChart() {
   const host = $("#gov-chart");
@@ -466,3 +525,233 @@ showInj("Low battery");
 function drawAll() { drawLatency(); updateGov(); drawFlight(); if (eng) drawTrialFlight(); }
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawAll, 120); });
 drawAll();
+
+/* ───────────── scroll progress: a drone flies along the header ───────────── */
+(() => {
+  const bar = $("#prog-bar"), dr = $("#prog-drone");
+  let queued = false;
+  const upd = () => {
+    queued = false;
+    const p = Math.min(1, Math.max(0, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)));
+    bar.style.width = p * 100 + "%";
+    dr.style.left = `calc(${p * 100}% ${p < 0.02 ? "+ 12px" : p > 0.98 ? "- 12px" : ""})`;
+  };
+  addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(upd); } }, { passive: true });
+  upd();
+})();
+placeStepDrone();
+
+/* ───────────── hero: an illustrative thermal search (not flight data) ───────────── */
+(() => {
+  const cv = $("#hero-sim");
+  if (!cv) return;
+  const ctx = cv.getContext("2d"), terr = document.createElement("canvas"), cov = document.createElement("canvas");
+  const MAP_M = 400;                                   // the map is drawn as 400 m wide
+  let W = 0, H = 0, dpr = 1, pts = [], lens = [], total = 0, s = 0, mode = "TAKEOFF", victims = [], home = [0, 0];
+  let pos = [0, 0], prev = null, hdg = -Math.PI / 2, bat = 100, tMode = 0, found = 0, visible = true, last = 0, flash = 0, hudT = 0;
+  const R = () => Math.random();
+
+  function field() {
+    const k = Array.from({ length: 7 }, () => [R() * 6.28, 0.6 + R() * 2.2, 0.6 + R() * 2.2, R() * 6.28, 0.4 + R() * 0.8]);
+    return (x, y) => k.reduce((a, [p, fx, fy, q, w]) => a + w * Math.sin(x * fx * 6.28 + p) * Math.cos(y * fy * 6.28 + q), 0);
+  }
+  function drawTerrain() {
+    terr.width = W * dpr; terr.height = H * dpr;
+    const c = terr.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = c.createRadialGradient(W * 0.65, H * 0.35, 10, W * 0.55, H * 0.5, Math.max(W, H));
+    g.addColorStop(0, "#0e2e1d"); g.addColorStop(1, "#05120b");
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    const f = field(), N = 6, cols = Math.ceil(W / N) + 1, rows = Math.ceil(H / N) + 1, v = new Float32Array(cols * rows);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) v[j * cols + i] = f((i * N) / W, (j * N) / W);
+    for (let j = 0; j < rows; j += 3) for (let i = 0; i < cols; i += 3) {      // canopy: darker where the field is high
+      const z = v[j * cols + i];
+      if (z > 0.9 && R() < 0.55) { c.fillStyle = "rgba(0,0,0,.28)"; c.beginPath(); c.arc(i * N + R() * 6, j * N + R() * 6, 2 + R() * 3.5, 0, 6.28); c.fill(); }
+    }
+    let li = 0;
+    for (let l = -3; l <= 3; l += 0.32, li++) {
+      c.strokeStyle = li % 4 === 0 ? "rgba(140,199,165,.26)" : "rgba(140,199,165,.11)";
+      c.lineWidth = li % 4 === 0 ? 1.2 : 1;
+      c.beginPath();
+      for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+        const a = v[j * cols + i], b = v[j * cols + i + 1], cc = v[(j + 1) * cols + i + 1], d = v[(j + 1) * cols + i];
+        const idx = (a > l) * 8 + (b > l) * 4 + (cc > l) * 2 + (d > l);
+        if (idx === 0 || idx === 15) continue;
+        const x = i * N, y = j * N;
+        const T = [x + N * (l - a) / (b - a), y], Rr = [x + N, y + N * (l - b) / (cc - b)], B = [x + N * (l - d) / (cc - d), y + N], Lf = [x, y + N * (l - a) / (d - a)];
+        const segs = { 1: [[Lf, B]], 2: [[B, Rr]], 3: [[Lf, Rr]], 4: [[T, Rr]], 5: [[T, Rr], [Lf, B]], 6: [[T, B]], 7: [[T, Lf]], 8: [[T, Lf]], 9: [[T, B]], 10: [[T, Lf], [Rr, B]], 11: [[T, Rr]], 12: [[Lf, Rr]], 13: [[Rr, B]], 14: [[Lf, B]] }[idx];
+        for (const [p, q] of segs) { c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); }
+      }
+      c.stroke();
+    }
+    c.strokeStyle = "rgba(255,255,255,.035)"; c.lineWidth = 1;
+    for (let x = 0; x < W; x += W / 8) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = 0; y < H; y += W / 8) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  }
+  const sw = () => W / 8.5, rad = () => sw() * 0.58, speed = () => W * 0.085;
+  function plan() {
+    const m = W * 0.1, top = H * 0.17, bot = H * 0.8;
+    home = [W * 0.05, H * 0.5];
+    pts = [home.slice()];
+    let up = true;
+    for (let x = m; x <= W - m + 1; x += sw()) { pts.push([x, up ? bot : top], [x, up ? top : bot]); up = !up; }
+    pts.push(home.slice());
+    lens = [0];
+    for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    total = lens[lens.length - 1];
+  }
+  function at(d) {
+    let i = 1;
+    while (i < lens.length - 1 && lens[i] < d) i++;
+    const k = (d - lens[i - 1]) / (lens[i] - lens[i - 1] || 1), a = pts[i - 1], b = pts[i];
+    return [[a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], Math.atan2(b[1] - a[1], b[0] - a[0]), i];
+  }
+  function placeVictims(keep = []) {
+    victims = keep.filter((v) => !v.found).map((v) => ({ ...v }));
+    let tries = 0;
+    while (victims.length < 5 + keep.length && tries++ < 400) {
+      const v = { x: W * (0.12 + R() * 0.76), y: H * (0.2 + R() * 0.58), found: false, conf: 0.86 + R() * 0.12 };
+      if (victims.every((o) => Math.hypot(o.x - v.x, o.y - v.y) > W * 0.12)) victims.push(v);
+    }
+  }
+  function reset(keep) {
+    s = 0; mode = "TAKEOFF"; tMode = 0; bat = 100; found = 0; prev = null;
+    const c = cov.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cov.width, cov.height);
+    placeVictims(keep);
+    [pos, hdg] = at(0);
+  }
+  function resize() {
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || (w === W && h === H)) return;
+    W = w; H = h; dpr = Math.min(2, devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr; cov.width = W * dpr; cov.height = H * dpr;
+    drawTerrain(); plan(); reset([]);
+  }
+  function step(dt) {
+    tMode += dt;
+    if (mode === "TAKEOFF") { if (tMode > 1.2) { mode = "SEARCH"; tMode = 0; } return; }
+    if (mode === "LANDED") { if (tMode > 2.6) reset(victims.filter((v) => v.user)); return; }
+    s = Math.min(total, s + speed() * dt);
+    const [p, h, i] = at(s);
+    prev = pos; pos = p;
+    const dh = Math.atan2(Math.sin(h - hdg), Math.cos(h - hdg));
+    hdg += dh * Math.min(1, dt * 7);
+    bat = Math.max(20, 100 - 62 * (s / total));
+    if (i === pts.length - 1 && mode === "SEARCH") mode = "RTH";
+    const c = cov.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const lane = i >= 2 && i <= pts.length - 2;
+    if (mode === "SEARCH" && lane && prev) { c.strokeStyle = "#2a8a57"; c.lineWidth = rad() * 2; c.lineCap = "round"; c.beginPath(); c.moveTo(prev[0], prev[1]); c.lineTo(pos[0], pos[1]); c.stroke(); }
+    if (mode === "SEARCH" && lane) for (const v of victims) if (!v.found && Math.hypot(v.x - pos[0], v.y - pos[1]) < rad()) { v.found = true; v.t = performance.now(); found++; flash = 1.3; }
+    if (s >= total) { mode = "LANDED"; tMode = 0; }
+  }
+  function drone(x, y, a, size, alt) {
+    ctx.save();
+    ctx.translate(x + alt * 0.5, y + alt);                                 // shadow on the ground
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(0, 0, size * 0.9, size * 0.75, 0, 0, 6.28); ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+    const r = size * 0.58, t = performance.now() / 40;
+    ctx.strokeStyle = "#e9f5ee"; ctx.lineWidth = size * 0.13; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-r, -r); ctx.lineTo(r, r); ctx.moveTo(r, -r); ctx.lineTo(-r, r); ctx.stroke();
+    for (const [sx, sy, dir] of [[-1, -1, 1], [1, -1, -1], [-1, 1, -1], [1, 1, 1]]) {
+      ctx.fillStyle = "rgba(233,245,238,.16)"; ctx.beginPath(); ctx.arc(sx * r, sy * r, size * 0.42, 0, 6.28); ctx.fill();
+      ctx.save(); ctx.translate(sx * r, sy * r); ctx.rotate(dir * t);
+      ctx.strokeStyle = "rgba(233,245,238,.85)"; ctx.lineWidth = size * 0.07;
+      ctx.beginPath(); ctx.moveTo(-size * 0.36, 0); ctx.lineTo(size * 0.36, 0); ctx.stroke(); ctx.restore();
+    }
+    ctx.fillStyle = "#0a0d0b"; ctx.strokeStyle = "#e9f5ee"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(-size * 0.28, -size * 0.36, size * 0.56, size * 0.72, size * 0.16); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = Math.floor(performance.now() / 500) % 2 ? "#5fd38f" : "#1d7346";
+    ctx.beginPath(); ctx.arc(0, -size * 0.2, size * 0.09, 0, 6.28); ctx.fill();
+    ctx.restore();
+  }
+  function render() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(terr, 0, 0, W, H);
+    ctx.globalAlpha = 0.2; ctx.drawImage(cov, 0, 0, W, H); ctx.globalAlpha = 1;
+    // flight plan: flown solid, remaining dashed
+    ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(233,245,238,.28)"; ctx.setLineDash([4, 6]);
+    ctx.beginPath(); ctx.moveTo(pos[0], pos[1]);
+    const [, , iNow] = at(s);
+    for (let i = iNow; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(95,211,143,.75)"; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < iNow; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.lineTo(pos[0], pos[1]); ctx.stroke();
+    // home pad
+    ctx.strokeStyle = "#8cc7a5"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(home[0], home[1], 12, 0, 6.28); ctx.stroke();
+    ctx.fillStyle = "#8cc7a5"; ctx.font = "700 11px ui-monospace, Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("H", home[0], home[1] + 0.5);
+    // people
+    const now = performance.now();
+    for (const v of victims) {
+      if (v.found) {
+        const g = ctx.createRadialGradient(v.x, v.y, 0, v.x, v.y, 16);
+        g.addColorStop(0, "rgba(255,255,255,.95)"); g.addColorStop(0.35, "rgba(186,240,207,.55)"); g.addColorStop(1, "rgba(95,211,143,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(v.x, v.y, 16, 0, 6.28); ctx.fill();
+        const k = ((now - v.t) / 1400) % 1;
+        ctx.strokeStyle = `rgba(95,211,143,${0.8 * (1 - k)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(v.x, v.y, 8 + 20 * k, 0, 6.28); ctx.stroke();
+        const label = `PERSON ${v.conf.toFixed(2)}`;
+        ctx.font = "600 10.5px ui-monospace, Consolas, monospace"; ctx.textAlign = "left";
+        const tw = ctx.measureText(label).width, lx = Math.min(v.x + 14, W - tw - 16), ly = v.y - 22;
+        ctx.fillStyle = "rgba(4,14,9,.85)"; ctx.fillRect(lx - 5, ly - 9, tw + 10, 17);
+        ctx.fillStyle = "#e9f5ee"; ctx.fillText(label, lx, ly);
+        ctx.strokeStyle = "rgba(233,245,238,.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(v.x + 6, v.y - 6); ctx.lineTo(lx - 5, ly + 8); ctx.stroke();
+      } else if (v.user) {
+        ctx.strokeStyle = "rgba(233,245,238,.55)"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(v.x, v.y, 9, 0, 6.28); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(233,245,238,.7)"; ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.fillText("?", v.x, v.y + 0.5);
+      }
+    }
+    // sensor footprint + scan line
+    if (mode === "SEARCH") {
+      ctx.save(); ctx.translate(pos[0], pos[1]); ctx.rotate(hdg);
+      const r = rad();
+      ctx.strokeStyle = "rgba(233,245,238,.35)"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1; ctx.strokeRect(-r * 0.75, -r, r * 1.5, r * 2); ctx.setLineDash([]);
+      const sy = -r + ((now / 600) % 1) * 2 * r;
+      ctx.strokeStyle = "rgba(95,211,143,.55)"; ctx.beginPath(); ctx.moveTo(sy, -r); ctx.lineTo(sy, r); ctx.stroke();
+      ctx.restore();
+    }
+    const alt = mode === "TAKEOFF" ? 3 + 9 * Math.min(1, tMode / 1.2) : mode === "LANDED" ? 3 : 12;
+    drone(pos[0], pos[1], hdg, Math.max(16, W * 0.042), alt);
+  }
+  function hud() {
+    const label = flash > 0 ? "CONFIRMED" : { TAKEOFF: "TAKEOFF", SEARCH: "SEARCH · LAWNMOWER", RTH: "RETURN HOME", LANDED: "LANDED" }[mode];
+    $("#hud-mode").textContent = label;
+    $("#hud-cov").textContent = `COV ${Math.round(100 * Math.min(1, s / (total * 0.93)))} %`;
+    $("#hud-spd").textContent = mode === "SEARCH" || mode === "RTH" ? (4.8 + 0.25 * Math.sin(performance.now() / 700)).toFixed(1) : "0.0";
+    $("#hud-bat").textContent = Math.round(bat);
+    $("#hud-found").textContent = `${found} / ${victims.length}`;
+  }
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    last = now;
+    if (visible) {
+      resize(); step(dt); render();
+      flash = Math.max(0, flash - dt);
+      if ((hudT += dt) > 0.12) { hudT = 0; hud(); }
+    }
+    requestAnimationFrame(loop);
+  }
+  new IntersectionObserver((e) => { visible = e[0].isIntersecting; }).observe(cv);
+  cv.addEventListener("click", (e) => {
+    const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    if (victims.filter((v) => v.user && !v.found).length >= 6) return;
+    victims.push({ x, y, found: false, user: true, conf: 0.86 + R() * 0.12 });
+    if (REDUCED) render();
+  });
+  const xy = $("#hud-xy");
+  cv.addEventListener("mousemove", (e) => {
+    const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    xy.style.display = "block"; xy.style.transform = `translate(${Math.min(x + 12, b.width - 110)}px, ${y + 12}px)`;
+    xy.textContent = `x ${(x / b.width * MAP_M).toFixed(0)} m · y ${((b.height - y) / b.width * MAP_M).toFixed(0)} m`;
+  });
+  cv.addEventListener("mouseleave", () => { xy.style.display = "none"; });
+  if (REDUCED) {                                   // one still frame, part-way through the search
+    resize(); mode = "SEARCH";
+    for (let i = 0; i < 2000 && s < total * 0.55; i++) step(0.05);
+    render(); hud();
+    new ResizeObserver(() => { W = 0; resize(); mode = "SEARCH"; for (let i = 0; i < 2000 && s < total * 0.55; i++) step(0.05); render(); hud(); }).observe(cv);
+  } else requestAnimationFrame(loop);
+})();

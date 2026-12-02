@@ -10,9 +10,38 @@
 </head>
 <body>
 
+<!-- drone symbols: top-down quad (spinning props) and side view -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="quad" viewBox="-50 -50 100 100">
+      <g stroke="currentColor" stroke-width="7" stroke-linecap="round"><line x1="-27" y1="-27" x2="27" y2="27"/><line x1="27" y1="-27" x2="-27" y2="27"/></g>
+      <g fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="2.5">
+        <circle cx="-29" cy="-29" r="19"/><circle cx="29" cy="-29" r="19"/><circle cx="-29" cy="29" r="19"/><circle cx="29" cy="29" r="19"/>
+      </g>
+      <g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
+        <g transform="translate(-29 -29)"><line x1="-15" y1="0" x2="15" y2="0"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur=".24s" repeatCount="indefinite"/></line></g>
+        <g transform="translate(29 -29)"><line x1="-15" y1="0" x2="15" y2="0"><animateTransform attributeName="transform" type="rotate" from="360" to="0" dur=".24s" repeatCount="indefinite"/></line></g>
+        <g transform="translate(-29 29)"><line x1="-15" y1="0" x2="15" y2="0"><animateTransform attributeName="transform" type="rotate" from="360" to="0" dur=".24s" repeatCount="indefinite"/></line></g>
+        <g transform="translate(29 29)"><line x1="-15" y1="0" x2="15" y2="0"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur=".24s" repeatCount="indefinite"/></line></g>
+      </g>
+      <rect x="-13" y="-16" width="26" height="32" rx="8" fill="currentColor"/>
+      <circle cx="0" cy="-9" r="3.6" fill="#5fd38f"/>
+    </symbol>
+    <symbol id="side" viewBox="0 0 120 50">
+      <rect x="40" y="20" width="40" height="13" rx="6" fill="currentColor"/>
+      <rect x="10" y="17" width="100" height="4" rx="2" fill="currentColor"/>
+      <rect x="14" y="10" width="5" height="9" fill="currentColor"/><rect x="101" y="10" width="5" height="9" fill="currentColor"/>
+      <rect x="1" y="7" width="23" height="3" rx="1.5" fill="currentColor" opacity=".55"><animate attributeName="width" values="23;6;23" dur=".18s" repeatCount="indefinite"/><animate attributeName="x" values="1;9.5;1" dur=".18s" repeatCount="indefinite"/></rect>
+      <rect x="92" y="7" width="23" height="3" rx="1.5" fill="currentColor" opacity=".55"><animate attributeName="width" values="6;23;6" dur=".18s" repeatCount="indefinite"/><animate attributeName="x" values="100.5;92;100.5" dur=".18s" repeatCount="indefinite"/></rect>
+      <circle cx="80" cy="34" r="5" fill="currentColor"/><circle cx="80" cy="34" r="2" fill="#5fd38f"/>
+      <path d="M46 33 l-6 13 M74 33 l6 13" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
+
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="#"><span class="mark" aria-hidden="true"></span>SAR Autonomy</a>
+    <a class="brand" href="#"><svg class="mark" aria-hidden="true"><use href="#quad"/></svg>SAR Autonomy</a>
     <nav aria-label="Sections">
       <a href="#watch">Watch</a>
       <a href="#pipeline">Pipeline</a>
@@ -23,16 +52,34 @@
     </nav>
     <a class="gh" href="https://github.com/ManGad-1708/Demo_Dronesoftware" target="_blank" rel="noopener">GitHub ↗</a>
   </div>
+  <div class="progress" aria-hidden="true"><div class="progress-bar" id="prog-bar"></div><svg class="progress-drone" id="prog-drone"><use href="#quad"/></svg></div>
 </header>
 
 <main>
 
 <!-- hero -->
 <section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="live"></span>Hardware-agnostic autonomy for search-and-rescue drones</p>
+      <h1>Bolt it onto any drone.<br><span>It measures the airframe, then flies the search.</span></h1>
+      <p class="lede">No hand-tuned gains: a 2-minute onboarding flight identifies the drone, and every controller gain and speed limit follows from what it measured.</p>
+      <div class="cta"><a class="btn" href="#watch">Watch it fly</a><a class="btn ghost" href="#trial">See the two-drone trial</a></div>
+    </div>
+    <figure class="mission" aria-label="Animated illustration: a drone flies a lawnmower search pattern and marks people it finds on thermal">
+      <canvas id="hero-sim"></canvas>
+      <div class="hud" aria-hidden="true">
+        <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+        <div class="hud-top"><span><b class="rec"></b><span id="hud-mode">SEARCH</span></span><span id="hud-cov">COV 0 %</span></div>
+        <div class="hud-bot">
+          <span>ALT <b>30.0</b> m</span><span>SPD <b id="hud-spd">0.0</b> m/s</span><span>BAT <b id="hud-bat">100</b> %</span><span>FOUND <b id="hud-found">0</b></span>
+        </div>
+        <div class="hud-xy" id="hud-xy"></div>
+      </div>
+      <figcaption>Illustration of a thermal search · click the map to hide a person</figcaption>
+    </figure>
+  </div>
   <div class="wrap">
-    <p class="eyebrow">Hardware-agnostic autonomy for search-and-rescue drones</p>
-    <h1>Bolt it onto any drone.<br><span>It measures the airframe, then flies the search.</span></h1>
-    <p class="lede">No hand-tuned gains: a 2-minute onboarding flight identifies the drone, and every controller gain and speed limit follows from what it measured.</p>
     <div class="stats">
       <div class="stat"><div class="stat-v" data-count="39" data-suffix=" / 40">0</div><div class="stat-l">victims found in mock missions</div></div>
       <div class="stat"><div class="stat-v" data-count="0">0</div><div class="stat-l">collisions: 20 courses, 3 fog runs, 13 missions</div></div>
@@ -46,13 +93,14 @@
 <!-- videos -->
 <section id="watch">
   <div class="wrap">
-    <div class="head"><p class="kicker">Watch it fly</p><h2>Three missions, recorded in MuJoCo</h2></div>
+    <div class="head"><p class="kicker" data-n="01">Watch it fly</p><h2>Three missions, recorded in MuJoCo</h2></div>
     <div class="seg" id="vid-tabs" role="tablist">
       <button class="on" data-vid="building">Indoor search</button>
       <button data-vid="field">Thermal field search</button>
       <button data-vid="course">Obstacle course</button>
     </div>
     <figure class="card video">
+      <div class="vid-hud" aria-hidden="true"><span><b class="rec"></b>REC</span><span>MUJOCO · SIM</span></div>
       <video id="vid" controls muted playsinline preload="metadata" poster="videos/building.jpg">
         <source id="vid-src" src="videos/building.mp4" type="video/mp4">
       </video>
@@ -64,7 +112,8 @@
 <!-- pipeline -->
 <section id="pipeline" class="tint">
   <div class="wrap">
-    <div class="head"><p class="kicker">Pipeline</p><h2>From an unknown drone to a search mission</h2></div>
+    <div class="head"><p class="kicker" data-n="02">Pipeline</p><h2>From an unknown drone to a search mission</h2></div>
+    <div class="step-track" aria-hidden="true"><svg class="step-drone" id="step-drone"><use href="#quad"/></svg></div>
     <ol class="steps" id="steps"></ol>
     <div class="card step-detail" id="step-detail" aria-live="polite"></div>
   </div>
@@ -73,7 +122,7 @@
 <!-- two-drone trial -->
 <section id="trial">
   <div class="wrap">
-    <div class="head"><p class="kicker">Two drones, one codebase</p><h2>The same trial on three simulators</h2>
+    <div class="head"><p class="kicker" data-n="03">Two drones, one codebase</p><h2>The same trial on three simulators</h2>
       <p class="sub">A small quad and a 4.2 kg hexacopter: discover, onboard, then fly their missions. Pick a simulator and a flight.</p></div>
 
     <div class="controls">
@@ -127,7 +176,7 @@
 <!-- governor -->
 <section id="governor" class="dark">
   <div class="wrap">
-    <div class="head"><p class="kicker">Speed governor</p><h2>Never faster than it can stop</h2>
+    <div class="head"><p class="kicker" data-n="04">Speed governor</p><h2>Never faster than it can stop</h2>
       <p class="sub">Speed is capped so the drone can always stop inside what it currently sees: <code>v·t<sub>react</sub> + v²/2a<sub>brake</sub> ≤ d<sub>sense</sub> − 1 m</code>. Move the sliders.</p></div>
     <div class="gov">
       <div class="card">
@@ -139,7 +188,9 @@
       </div>
       <div class="card">
         <div class="gov-out"><div><div class="stat-l">Speed limit</div><div class="gov-v" id="g-v">–</div></div><div class="gov-terms" id="g-terms"></div></div>
-        <div id="gov-chart" class="chart" style="height:220px"></div>
+        <div class="stop-viz"><svg id="stop-svg" role="img" aria-label="Side view: the drone flies at the speed limit toward a wall at the sensing range and stops before it"></svg>
+          <div class="legend dark-legend"><span><i class="sw react"></i>reaction</span><span><i class="sw brake"></i>braking</span><span><i class="sw margin"></i>1 m margin</span><span><i class="ln beam"></i>sensing range</span></div></div>
+        <div id="gov-chart" class="chart" style="height:200px"></div>
       </div>
     </div>
   </div>
@@ -148,7 +199,7 @@
 <!-- navigation -->
 <section id="flight">
   <div class="wrap">
-    <div class="head"><p class="kicker">Navigate</p><h2>An unknown obstacle course, in fog</h2>
+    <div class="head"><p class="kicker" data-n="05">Navigate</p><h2>An unknown obstacle course, in fog</h2>
       <p class="sub">Only a forward depth camera and no prior map. As fog shortens the sensing range, the governor slows the drone down.</p></div>
     <div class="seg" id="fog-tabs"></div>
     <div class="nav-grid">
@@ -168,7 +219,7 @@
 <!-- SAR -->
 <section id="sar" class="tint">
   <div class="wrap">
-    <div class="head"><p class="kicker">Search</p><h2>Find people, confirm them, come home</h2>
+    <div class="head"><p class="kicker" data-n="06">Search</p><h2>Find people, confirm them, come home</h2>
       <p class="sub">A victim is confirmed only after being seen from more than one viewpoint. Explore a mission replay, or inject a fault.</p></div>
     <div>
       <div class="card">
@@ -199,8 +250,9 @@
 </main>
 
 <footer>
+  <div class="pad" aria-hidden="true"><svg class="pad-drone"><use href="#side"/></svg><div class="pad-h">H</div></div>
   <div class="wrap foot">
-    <div><span class="brand light"><span class="mark" aria-hidden="true"></span>SAR Autonomy</span>
+    <div><span class="brand light"><svg class="mark" aria-hidden="true"><use href="#quad"/></svg>SAR Autonomy</span>
       <p>All results come from simulation (NumPy, MuJoCo, PX4 SITL + Gazebo). Victim detection uses a classical thermal detector and an RGB emulator; a trained detector and real flights are the next steps.</p></div>
     <div class="links"><a href="https://github.com/ManGad-1708/Demo_Dronesoftware" target="_blank" rel="noopener">Source, reports and build plan ↗</a></div>
   </div>
