@@ -21,7 +21,8 @@ env/
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
-ros2_ws/src/px4_msgs/          # cloned by scripts/setup_dev.sh
+# cloned by scripts/setup_dev.sh
+ros2_ws/src/px4_msgs/
 
 # ── experiment output: keep reports, plots, models, replays; drop everything else
 results/*
