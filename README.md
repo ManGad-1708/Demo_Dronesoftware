@@ -6,10 +6,10 @@ speed limit from what it measured, and then flies **indoor and outdoor search-an
 missions**: mapping buildings, avoiding obstacles, finding people with depth and thermal cameras,
 and coming home on low battery, lost datalink, faults or operator command.
 
-> **Showcase website:** [`docs/index.html`](docs/index.html) has an interactive overview: architecture,
+> **Showcase website: <https://sar-autonomy.vercel.app>.** An interactive overview: architecture,
 > onboarding results, a live speed-governor calculator, a replay of the drone navigating an unknown
-> obstacle course in fog, and the search-mission replays. Open it in a browser straight from disk,
-> or serve the `docs/` folder with GitHub Pages (Settings → Pages → branch `main`, folder `/docs`).
+> obstacle course in fog, and the search-mission replays. The source is the static site in
+> [`docs/`](docs) (open `docs/index.html` straight from disk, or redeploy with `cd docs && vercel deploy --prod`).
 
 > **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
 > gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for

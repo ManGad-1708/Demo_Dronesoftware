@@ -60,3 +60,6 @@ desktop.ini
 .env
 .env.*
 .claude/settings.local.json
+
+# Vercel CLI link + pulled env (per machine)
+.vercel/
