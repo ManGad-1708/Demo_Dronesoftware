@@ -24,7 +24,8 @@ The full plan, specs and acceptance tests are in **BUILD_PLAN.md**. Read it firs
 - Ask the user before any `sudo` command or system-wide install; print the commands first.
 - This may run on a low-RAM laptop: never launch Gazebo with the GUI unless asked
   (use `HEADLESS=1`), run one SITL vehicle at a time, and keep experiment runs short.
-- Don't commit large files (bags, ulogs, model weights, videos).
+- Don't commit large files (bags, ulogs, model weights, videos). Exception, at the user's
+  request: the small re-encoded showcase clips in `docs/videos/` (keep each under ~2 MB).
 
 ## Commands
 - Install: `pip install -e .[dev]`

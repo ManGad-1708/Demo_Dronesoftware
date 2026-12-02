@@ -18,6 +18,15 @@ and coming home on low battery, lost datalink, faults or operator command.
 
 ---
 
+### Watch it fly
+
+Recorded from the MuJoCo simulation (`experiments/watch_mujoco.py`). Click to play on GitHub, or watch them all on
+the [website](https://sar-autonomy.vercel.app/#watch).
+
+| [![Indoor search](docs/videos/building.jpg)](docs/videos/building.mp4) | [![Outdoor thermal search](docs/videos/field.jpg)](docs/videos/field.mp4) | [![Obstacle course](docs/videos/course.jpg)](docs/videos/course.mp4) |
+| --- | --- | --- |
+| **Indoor search** (8×): Drone A maps building 0, confirms all 4 people, flies home | **Outdoor thermal search** (8×): Drone B at 30 m in wind, all 5 people, ignores hot decoys | **Obstacle course** (real time): depth camera only, no prior map, no collisions |
+
 ## Contents
 
 1. [The idea](#1-the-idea)

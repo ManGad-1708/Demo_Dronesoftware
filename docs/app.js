@@ -405,6 +405,25 @@ document.querySelectorAll("[data-gal]").forEach((b) => b.addEventListener("click
 }));
 showGal(0);
 
+/* ───────────── videos ───────────── */
+const VIDS = {
+  building: "Drone A searches building 0 room by room with its depth and RGB cameras, confirms all 4 people, each seen from more than one viewpoint, then retraces its way out and lands at home. 580 s of flight at 8×.",
+  field: "Drone B flies a lawnmower pattern at 30 m in 3 m/s wind with gusts, confirms all 5 people with its thermal camera, ignores the hot vehicle decoys (red), and returns home. 265 s at 8×.",
+  course: "Drone A crosses an unknown obstacle course with only its forward depth camera: it maps as it flies, replans around new obstacles, and stays within the speed it can stop in. Real time.",
+};
+function showVid(k) {
+  const v = $("#vid");
+  v.pause();
+  v.poster = `videos/${k}.jpg`;
+  $("#vid-src").src = `videos/${k}.mp4`;
+  v.load();
+  $("#vid-cap").textContent = VIDS[k];
+}
+document.querySelectorAll("[data-vid]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-vid]").forEach((x) => x.classList.toggle("on", x === b)); showVid(b.dataset.vid);
+}));
+$("#vid-cap").textContent = VIDS.building;
+
 /* ───────────── task status ───────────── */
 const ST = { done: ["b-done", "Done"], sub: ["b-sub", "Done with a substitute"], written: ["b-written", "Written, not run"], not: ["b-not", "Not done"] };
 const TASKS = [
