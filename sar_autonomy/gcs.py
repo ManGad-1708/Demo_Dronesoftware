@@ -77,35 +77,35 @@ class GroundStation:
 _TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;color:#1d2433;background:#f6f7f9}
+body{font-family:system-ui,sans-serif;margin:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh;color:#0f1411;background:#f3f8f5}
 #map{width:100%;height:100%;display:block}
-aside{overflow:auto;border-left:1px solid #d8dce3;padding:12px;background:#fff}
-h1{font-size:15px;margin:0 0 8px} h2{font-size:13px;margin:14px 0 6px;color:#556}
-.det{border:1px solid #e1e4ea;border-radius:6px;padding:6px;margin-bottom:6px;display:flex;gap:8px;align-items:center;font-size:12px}
-.ev{font-size:12px;padding:2px 0;border-bottom:1px solid #f0f1f4} .ev b{color:#556;font-weight:500;margin-right:6px}
+aside{overflow:auto;border-left:1px solid #e2e8e4;padding:12px;background:#fff}
+h1{font-size:15px;margin:0 0 8px} h2{font-size:13px;margin:14px 0 6px;color:#4b5a51}
+.det{border:1px solid #e2e8e4;border-radius:6px;padding:6px;margin-bottom:6px;display:flex;gap:8px;align-items:center;font-size:12px}
+.ev{font-size:12px;padding:2px 0;border-bottom:1px solid #eef2ef} .ev b{color:#4b5a51;font-weight:500;margin-right:6px}
 canvas.crop{image-rendering:pixelated;width:64px;height:48px;border-radius:3px;background:#222}
-.key{font-size:12px;color:#556} .key span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
+.key{font-size:12px;color:#4b5a51} .key span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:-1px}
 </style></head><body>
 <canvas id="map"></canvas>
 <aside><h1>__TITLE__</h1>
-<div class="key"><span style="background:#d33"></span>flight path<span style="background:#1a9e5a"></span>confirmed victim<span style="border:2px solid #333;width:7px;height:7px"></span>true position</div>
+<div class="key"><span style="background:#2a8a57"></span>flight path<span style="background:#0a0d0b;border-radius:50%"></span>confirmed victim<span style="border:2px solid #0a0d0b;width:7px;height:7px"></span>true position</div>
 <h2>Detections feed</h2><div id="dets"></div><h2>Mission log</h2><div id="evs"></div></aside>
 <script>
 const D=__DATA__;
 const cv=document.getElementById('map'),ctx=cv.getContext('2d');
 function draw(){const W=cv.clientWidth,H=cv.clientHeight;cv.width=W*devicePixelRatio;cv.height=H*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
- ctx.fillStyle='#eef0f3';ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#eef2ef';ctx.fillRect(0,0,W,H);
  let xs=D.path.map(p=>p[0]),ys=D.path.map(p=>p[1]);
  if(D.bounds){xs.push(D.bounds[0],D.bounds[2]);ys.push(D.bounds[1],D.bounds[3]);}
  if(D.occupancy){const o=D.occupancy;xs.push(o.x0,o.x0+o.nx*o.res);ys.push(o.y0,o.y0+o.ny*o.res);}
  const x0=Math.min(...xs)-2,x1=Math.max(...xs)+2,y0=Math.min(...ys)-2,y1=Math.max(...ys)+2;
  const s=Math.min((W-20)/(x1-x0),(H-20)/(y1-y0));const X=x=>10+(x-x0)*s,Y=y=>H-10-(y-y0)*s;
  if(D.occupancy){const o=D.occupancy;for(let i=0;i<o.nx;i++)for(let j=0;j<o.ny;j++){const v=o.cells[i*o.ny+j];if(v===0)continue;
-   ctx.fillStyle=v===2?'#3b4252':'#ffffff';ctx.fillRect(X(o.x0+i*o.res),Y(o.y0+(j+1)*o.res),o.res*s+0.5,o.res*s+0.5);}}
- if(D.bounds){ctx.strokeStyle='#8a93a6';ctx.setLineDash([5,4]);ctx.strokeRect(X(D.bounds[0]),Y(D.bounds[3]),(D.bounds[2]-D.bounds[0])*s,(D.bounds[3]-D.bounds[1])*s);ctx.setLineDash([]);}
- ctx.strokeStyle='#d33';ctx.lineWidth=1.4;ctx.beginPath();D.path.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke();
- D.truth.forEach(t=>{ctx.strokeStyle='#333';ctx.lineWidth=1.5;ctx.strokeRect(X(t[0])-5,Y(t[1])-5,10,10);});
- D.detections.forEach(d=>{ctx.fillStyle='#1a9e5a';ctx.beginPath();ctx.arc(X(d.x),Y(d.y),5,0,7);ctx.fill();ctx.fillStyle='#1d2433';ctx.font='11px system-ui';ctx.fillText('#'+d.id,X(d.x)+7,Y(d.y)-6);});}
+   ctx.fillStyle=v===2?'#0f3d26':'#ffffff';ctx.fillRect(X(o.x0+i*o.res),Y(o.y0+(j+1)*o.res),o.res*s+0.5,o.res*s+0.5);}}
+ if(D.bounds){ctx.strokeStyle='#7c8a82';ctx.setLineDash([5,4]);ctx.strokeRect(X(D.bounds[0]),Y(D.bounds[3]),(D.bounds[2]-D.bounds[0])*s,(D.bounds[3]-D.bounds[1])*s);ctx.setLineDash([]);}
+ ctx.strokeStyle='#2a8a57';ctx.lineWidth=1.6;ctx.beginPath();D.path.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.stroke();
+ D.truth.forEach(t=>{ctx.strokeStyle='#0a0d0b';ctx.lineWidth=1.5;ctx.strokeRect(X(t[0])-5,Y(t[1])-5,10,10);});
+ D.detections.forEach(d=>{ctx.fillStyle='#0a0d0b';ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X(d.x),Y(d.y),5,0,7);ctx.fill();ctx.stroke();ctx.fillStyle='#0f1411';ctx.font='11px system-ui';ctx.fillText('#'+d.id,X(d.x)+7,Y(d.y)-6);});}
 function crop(c,el){if(!c)return;const h=c.length,w=c[0].length;el.width=w;el.height=h;const g=el.getContext('2d'),im=g.createImageData(w,h);
  let lo=Infinity,hi=-Infinity;c.flat().forEach(v=>{lo=Math.min(lo,v);hi=Math.max(hi,v)});
  c.flat().forEach((v,k)=>{const q=(v-lo)/((hi-lo)||1);im.data[k*4]=255*Math.min(1,q*1.5);im.data[k*4+1]=255*Math.max(0,q*1.5-0.5);im.data[k*4+2]=255*Math.max(0,1-q*2)*0.6;im.data[k*4+3]=255;});g.putImageData(im,0,0);}

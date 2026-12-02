@@ -11,12 +11,15 @@ used here, to score what the autonomy identified and how it flew.
 
     python experiments/two_drone_trial.py [--quick] [--backend numpy|mujoco]
 
-``--backend mujoco`` runs the same trial on the MuJoCo physics engine (the
-stand-in for PX4 SITL + Gazebo on this machine; BUILD_PLAN 2.6-2.7).
+``--backend mujoco`` runs the same trial on the MuJoCo physics engine.
+``--backend px4`` runs it on PX4 v1.17 SITL + Gazebo Harmonic through the ROS 2 / uXRCE-DDS flight
+interface (BUILD_PLAN 2.6-2.8; Linux only, see experiments/px4_sitl.py). There, drone A is PX4's
+x500 without GNSS (external-vision odometry) and drone B a generated 4.2 kg hexacopter.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from dataclasses import dataclass, field
@@ -46,12 +49,19 @@ from sar_autonomy.sim import MultirotorSim, SimFirmware, drone_a, drone_b
 RESULTS = ROOT / "results"
 SIM_CLASS = MultirotorSim
 SUFFIX = ""
+ENGINE = "numpy simulator"
+DRONES = (drone_a, drone_b)
 WIND = {"wind": (4.0, 0.0, 0.0), "gust_std": 1.0}
+GREEN, BLACK, GREY = "#2a8a57", "#111111", "#9aa59f"      # site theme
 
 
 def make_fi(af, seed=1, **kw):
     sim = SIM_CLASS(af, seed=seed, **kw)
     return SimFlightInterface(sim, SimFirmware(af, sim), seed=seed), sim
+
+
+def _num(v, fmt="{:.4f}"):
+    return "n/a" if v is None or not np.isfinite(v) else fmt.format(v)
 
 
 class Truth:
@@ -127,7 +137,7 @@ def check_manifest(m, expect: dict) -> tuple[bool, list[str]]:
     return ok, notes
 
 
-def run_drone(make, desc, expect, quick: bool) -> DroneReport:
+def run_drone(make, desc, expect, quick: bool, indoor: bool) -> DroneReport:
     af = make()
     fi, _ = make_fi(af)
     d = load_descriptor(ROOT / "airframes" / desc)
@@ -143,7 +153,7 @@ def run_drone(make, desc, expect, quick: bool) -> DroneReport:
     m.save(RESULTS / f"manifest_{af.name}{SUFFIX}.yaml")
     hs = gate_missions(m, ob.vm.thrust_to_weight)["high_speed"]["allowed"]
     rep.missions.append(fly(af, ob.vm, m, hs, "common course", common_rectangle(laps=1 if quick else 2)))
-    if make is drone_a:
+    if indoor:
         wps, cor = corridor_sweep(n_corridors=2 if quick else 4)
         rep.missions.append(fly(af, ob.vm, m, hs, "indoor corridor sweep", wps, cor))
     else:
@@ -162,7 +172,7 @@ def robustness(rep_b: DroneReport, quick: bool) -> dict:
     out["fp_same"] = fingerprint(fi, m, vm)
     fi, sim = make_fi(af, seed=12, extra_mass=0.6)
     out["fp_payload"] = fingerprint(fi, m, vm)
-    out["payload_true_u_hover"] = sim.m * 9.81 / (af.n_motors * af.f_max)
+    out["payload_true_u_hover"] = sim.m * getattr(sim, "g", 9.81) / (af.n_motors * af.f_max)
     hs = gate_missions(m, vm.thrust_to_weight)["high_speed"]["allowed"]
     wps = common_rectangle(laps=1 if quick else 2)
     out["l1_on"] = fly(af, vm, m, hs, "common course, wind, L1 on", wps, wind=True, seed=21, use_l1=True)
@@ -180,17 +190,17 @@ def plot_mission(s: MissionScore, path: Path) -> None:
     t = L["t"] - L["t"][0]
     fig, ax = plt.subplots(1, 3, figsize=(15, 4.2))
     pr = L["p_ref"]
-    ax[0].plot(pr[:, 0], pr[:, 1], "--", color="0.6", lw=1, label="reference")
-    ax[0].plot(p[:, 0], p[:, 1], lw=1.2, label="flown (truth)")
+    ax[0].plot(pr[:, 0], pr[:, 1], "--", color=GREY, lw=1, label="reference")
+    ax[0].plot(p[:, 0], p[:, 1], lw=1.2, color=GREEN, label="flown (truth)")
     ax[0].set_aspect("equal", adjustable="datalim")
     ax[0].set(xlabel="x east (m)", ylabel="y north (m)", title="Path (top view)")
     ax[0].legend(loc="best", fontsize=8)
-    ax[1].plot(t, np.linalg.norm(v[:, :2], axis=1), lw=1, label="ground speed (truth)")
-    ax[1].axhline(s.v_max, color="C3", ls="--", lw=1, label=f"governor v_max {s.v_max:.2f} m/s")
+    ax[1].plot(t, np.linalg.norm(v[:, :2], axis=1), lw=1, color=GREEN, label="ground speed (truth)")
+    ax[1].axhline(s.v_max, color=BLACK, ls="--", lw=1, label=f"governor v_max {s.v_max:.2f} m/s")
     ax[1].set(xlabel="time (s)", ylabel="m/s", title="Speed vs v_max")
     ax[1].legend(loc="lower center", fontsize=8)
     err = np.linalg.norm(L["p"] - L["p_ref"], axis=1)
-    ax[2].plot(t, err, lw=1)
+    ax[2].plot(t, err, lw=1, color=GREEN)
     ax[2].set(xlabel="time (s)", ylabel="m", title="Tracking error |p_ref - p|")
     fig.suptitle(s.name)
     fig.tight_layout()
@@ -200,7 +210,7 @@ def plot_mission(s: MissionScore, path: Path) -> None:
 
 def plot_l1(on: MissionScore, off: MissionScore, path: Path) -> None:
     fig, ax = plt.subplots(figsize=(8, 3.6))
-    for s, c in ((on, "C0"), (off, "C3")):
+    for s, c in ((on, GREEN), (off, BLACK)):
         L = s.log.arrays()
         t = L["t"] - L["t"][0]
         err = np.linalg.norm(L["p"] - L["p_ref"], axis=1)
@@ -213,9 +223,36 @@ def plot_l1(on: MissionScore, off: MissionScore, path: Path) -> None:
     plt.close(fig)
 
 
+def _trace(s: MissionScore, every: int = 10) -> dict:
+    """A mission downsampled to 10 Hz for the website's interactive charts."""
+    L = s.log.arrays()
+    p, v = s.truth
+    t = L["t"] - L["t"][0]
+    err = np.linalg.norm(L["p"] - L["p_ref"], axis=1)
+    r = lambda a, d=2: [round(float(x), d) for x in a[::every]]
+    return {"name": s.name, "v_max": round(s.v_max, 2), "peak": round(s.peak_true, 2), "rms": round(s.rms_err, 3),
+            "max_err": round(s.max_err, 2), "trips": len(s.trips), "t": r(t, 1), "x": r(p[:, 0]), "y": r(p[:, 1]),
+            "xr": r(L["p_ref"][:, 0]), "yr": r(L["p_ref"][:, 1]), "speed": r(np.linalg.norm(v[:, :2], axis=1)),
+            "err": r(err, 3)}
+
+
+def write_traces(reps: list[DroneReport], rob: dict, path: Path) -> None:
+    out = {"engine": ENGINE, "drones": [], "l1": {k: _trace(rob[k]) for k in ("l1_on", "l1_off")}}
+    for r in reps:
+        vm = r.onboarding.vm
+        out["drones"].append({"name": r.name, "u_hover": [round(vm.u_hover, 4), round(r.af.u_hover, 4)],
+                              "tw": [round(vm.thrust_to_weight, 3), round(r.af.thrust_to_weight, 3)],
+                              "accepted": bool(r.onboarding.ok), "v_max": round(r.onboarding.v_max, 2),
+                              "missions": [_trace(s) for s in r.missions]})
+    fs, fp = rob["fp_same"], rob["fp_payload"]
+    out["fingerprint"] = {"same": round(fs.mismatch, 4), "payload": round(fp.mismatch, 4),
+                          "reid": round(fp.vm.u_hover, 4), "true": round(rob["payload_true_u_hover"], 4)}
+    path.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+
+
 # --------------------------------------------------------------------------- report
 def pct(a, b):
-    return f"{(a / b - 1) * 100:+.1f} %"
+    return "n/a" if not np.isfinite(b) else f"{(a / b - 1) * 100:+.1f} %"
 
 
 def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, dict]:
@@ -235,10 +272,16 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
     gate["4. Fingerprint catches the payload; L1 reduces tracking error in wind"] = fp_ok and l1_ok
     gate["5. Results logged side by side"] = True
 
-    engine = "MuJoCo physics backend" if SUFFIX else "numpy simulator"
-    lines = [f"# Two-drone trial report ({engine})", "",
+    lines = [f"# Two-drone trial report ({ENGINE})", "",
              "Same code on two very different airframes; no hand tuning. Truth values come from the",
-             "simulator and are used only for scoring.", "",
+             "simulator and are used only for scoring.", ""]
+    if SUFFIX == "_px4":
+        lines += ["On PX4 the autonomy reaches the vehicle only through ROS 2 / uXRCE-DDS (CTBR setpoints out,",
+                  "odometry and status in). Truth = the Gazebo model's SDF parameters (mass, rotor constants) and",
+                  "its ground-truth pose; latency, rate-loop time constant and drag are not model parameters",
+                  "in Gazebo, so they are identified only (n/a in the truth column). Each flight starts a fresh",
+                  "PX4 + Gazebo instance with the vehicle on the ground.", ""]
+    lines += [
              f"Wall time: {wall / 60:.1f} min.", "", "## Gate", "", "| Criterion | Result |", "| --- | --- |"]
     lines += [f"| {k} | {'PASS' if v else 'FAIL'} |" for k, v in gate.items()]
 
@@ -263,10 +306,10 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
             ("u_hover", f"{vm.u_hover:.4f}", f"{af.u_hover:.4f}", pct(vm.u_hover, af.u_hover)),
             ("thrust-to-weight", f"{vm.thrust_to_weight:.3f}", f"{af.thrust_to_weight:.3f}",
              pct(vm.thrust_to_weight, af.thrust_to_weight)),
-            ("latency (ms)", f"{vm.latency * 1000:.1f}", f"{af.latency * 1000:.0f}",
-             f"{(vm.latency - af.latency) * 1000:+.1f} ms"),
-            ("tau_rate (ms)", f"{vm.tau_rate * 1000:.1f}", f"{eff * 1000:.0f} (rate loop)", pct(vm.tau_rate, eff)),
-            ("drag_k (1/m)", f"{vm.drag_k:.4f}", f"{af.drag_quad / af.mass:.4f}", pct(vm.drag_k, af.drag_quad / af.mass)),
+            ("latency (ms)", f"{vm.latency * 1000:.1f}", _num(af.latency * 1000, "{:.0f}"),
+             _num((vm.latency - af.latency) * 1000, "{:+.1f} ms")),
+            ("tau_rate (ms)", f"{vm.tau_rate * 1000:.1f}", _num(eff * 1000, "{:.0f} (rate loop)"), pct(vm.tau_rate, eff)),
+            ("drag_k (1/m)", f"{vm.drag_k:.4f}", _num(af.drag_quad / af.mass), pct(vm.drag_k, af.drag_quad / af.mass)),
             ("u_hover, climb-pulse cross-check", f"{r.onboarding.u_hover_pulse:.4f}", f"{af.u_hover:.4f}",
              pct(r.onboarding.u_hover_pulse, af.u_hover)),
         ]
@@ -318,23 +361,30 @@ def write_report(reps: list[DroneReport], rob: dict, wall: float) -> tuple[str, 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="shorter missions (for CI)")
-    ap.add_argument("--backend", choices=["numpy", "mujoco"], default="numpy")
+    ap.add_argument("--backend", choices=["numpy", "mujoco", "px4"], default="numpy")
     args = ap.parse_args()
-    global SIM_CLASS, SUFFIX
+    global SIM_CLASS, SUFFIX, ENGINE, DRONES, make_fi
     if args.backend == "mujoco":
         from sar_autonomy.sim.mujoco_sim import MujocoMultirotorSim
-        SIM_CLASS, SUFFIX = MujocoMultirotorSim, "_mujoco"
+        SIM_CLASS, SUFFIX, ENGINE = MujocoMultirotorSim, "_mujoco", "MuJoCo physics backend"
+    elif args.backend == "px4":
+        import px4_sitl
+        make_fi, SUFFIX, ENGINE = px4_sitl.make_fi, "_px4", "PX4 v1.17 SITL + Gazebo Harmonic"
+        DRONES = (px4_sitl.px4_drone_a, px4_sitl.px4_drone_b)
     RESULTS.mkdir(exist_ok=True)
     t0 = time.time()
-    rep_a = run_drone(drone_a, "drone_a.yaml", {"motor_count": 4, "estimator": "visual_inertial_odometry",
-                                                    "indoor_search": True, "outdoor_search": False, "night": False}, args.quick)
-    rep_b = run_drone(drone_b, "drone_b.yaml", {"motor_count": 6, "estimator": "lidar_inertial_odometry",
-                                                    "indoor_search": True, "outdoor_search": True, "night": True}, args.quick)
+    rep_a = run_drone(DRONES[0], "drone_a.yaml", {"motor_count": 4, "estimator": "visual_inertial_odometry",
+                                                    "indoor_search": True, "outdoor_search": False, "night": False}, args.quick, True)
+    rep_b = run_drone(DRONES[1], "drone_b.yaml", {"motor_count": 6, "estimator": "lidar_inertial_odometry",
+                                                    "indoor_search": True, "outdoor_search": True, "night": True}, args.quick, False)
     rob = robustness(rep_b, args.quick)
+    if args.backend == "px4":
+        px4_sitl.shutdown()
     for i, r in enumerate((rep_a, rep_b)):
         for j, s in enumerate(r.missions):
             plot_mission(s, RESULTS / f"mission{SUFFIX}_{i}_{j}.png")
     plot_l1(rob["l1_on"], rob["l1_off"], RESULTS / f"l1_wind{SUFFIX}.png")
+    write_traces([rep_a, rep_b], rob, RESULTS / f"trial_traces{SUFFIX}.json")
     text, gate = write_report([rep_a, rep_b], rob, time.time() - t0)
     (RESULTS / f"trial_report{SUFFIX}.md").write_text(text, encoding="utf-8")
     print("\n".join(f"{'PASS' if v else 'FAIL'}  {k}" for k, v in gate.items()))

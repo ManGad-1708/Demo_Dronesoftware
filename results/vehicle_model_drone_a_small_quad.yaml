@@ -7,7 +7,7 @@ d_sense: 5.0
 perception_latency: 0.05
 mass_est: null
 envelope_v_max: .inf
-identified_at: '2026-12-02T00:06:59+00:00'
+identified_at: '2026-12-02T12:42:19+00:00'
 confidence: identified
 airframe_name: drone-a-small-quad
 derived:

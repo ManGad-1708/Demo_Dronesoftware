@@ -3,7 +3,7 @@
 Same code on two very different airframes; no hand tuning. Truth values come from the
 simulator and are used only for scoring.
 
-Wall time: 0.9 min.
+Wall time: 1.8 min.
 
 ## Gate
 

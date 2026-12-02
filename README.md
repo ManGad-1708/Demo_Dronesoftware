@@ -6,16 +6,19 @@ speed limit from what it measured, and then flies **indoor and outdoor search-an
 missions**: mapping buildings, avoiding obstacles, finding people with depth and thermal cameras,
 and coming home on low battery, lost datalink, faults or operator command.
 
-> **Showcase website: <https://sar-autonomy.vercel.app>.** An interactive overview: architecture,
-> onboarding results, a live speed-governor calculator, a replay of the drone navigating an unknown
-> obstacle course in fog, and the search-mission replays. The source is the static site in
+> **Showcase website: <https://sar-autonomy.vercel.app>.** An interactive overview: the pipeline step by
+> step, the two-drone trial on all three simulators (pick a simulator, drone and flight; scrub or play
+> it back), a live speed-governor calculator, a replay of the drone crossing an unknown obstacle course
+> in fog, and the search-mission replays with injectable faults. The source is the static site in
 > [`docs/`](docs) (open `docs/index.html` straight from disk). Every push to `main` redeploys it automatically on Vercel.
 
 > **Status in one line:** Phases 1–4 of the build plan are implemented and pass their acceptance
 > gates **in simulation** (a NumPy simulator and an independent **MuJoCo** backend, which stands in for
-> PX4 SITL + Gazebo). The **PX4 / ROS 2 path now runs too**: in WSL 2 (Ubuntu 24.04, ROS 2 Jazzy, PX4 v1.17,
-> Gazebo Harmonic) our CTBR bridge flies PX4's x500 through arm → offboard → climb 2.00 m → hover 0.02–0.04 m from target → land → disarm. The full SAR stack
-> has not yet been flown on PX4. Nothing has flown on real hardware.
+> PX4 SITL + Gazebo). The **two-drone trial also runs on PX4 v1.17 SITL + Gazebo Harmonic**
+> (WSL 2, ROS 2 Jazzy, uXRCE-DDS): 3 of 5 gate criteria pass there. Hover thrust is identified within
+> 0.1 % on both drones; the two misses are narrow margins on the heavy hexacopter (see
+> [§3](#3-headline-results)). The SAR mission layer has not yet been flown on PX4. Nothing has flown on
+> real hardware.
 
 ---
 
@@ -83,7 +86,7 @@ flowchart LR
   VM --> RA
   FI --> S1[NumPy sim]
   FI --> S2[MuJoCo]
-  FI --> S3[PX4 SITL / ROS 2<br/>hover test passes]
+  FI --> S3[PX4 SITL + Gazebo<br/>two-drone trial runs]
 ```
 
 - **Control** is by collective thrust + body rates (CTBR), the lowest common interface every
@@ -124,6 +127,31 @@ All from simulation. Ground truth is used only for scoring, never by the autonom
 | Injected events: low battery, datalink loss, estimator fault, operator pause / go-to / RTL | **all handled correctly** | same |
 | Thermal person detector (classical) on simulated frames | precision **0.91**, recall **0.99** | same |
 
+**On PX4 v1.17 SITL + Gazebo Harmonic** ([`trial_report_px4.md`](results/trial_report_px4.md)). Drone A is
+PX4's x500 with GNSS off (EKF2 fuses Gazebo odometry as external vision, standing in for VIO); drone B
+is a generated 4.2 kg hexacopter (no hex ships with PX4 for Gazebo Harmonic). Every flight starts a
+fresh PX4 + Gazebo instance; the autonomy talks to PX4 only through ROS 2 / uXRCE-DDS.
+
+| Criterion | PX4 result |
+| --- | --- |
+| 1. Correct manifest, no manual edits | **pass** (quad_x / VIO, hex_x / LIO, missions gated correctly) |
+| 2. Onboarding accepted; hover thrust and thrust-to-weight within 5 % | **fail, narrowly.** Hover thrust 0.5919 vs 0.5916 (A) and 0.5273 vs 0.5272 (B); thrust-to-weight within 0.1 %. But drone B's 60 % envelope step tracked to 0.59 m (limit 0.5 m), so onboarding capped it at 1.5 m/s and marked itself not accepted |
+| 3. No safety trips, corridor kept, peak ≤ limit | **fail, narrowly.** No trips; corridor deviation 0.16 m of 1.0 m; drone A peaked 4.81 / 4.95 m/s under its 5.0 m/s limit, but drone B peaked 1.52–1.53 m/s against its 1.50 m/s cap |
+| 4. Payload caught; L1 helps in wind | **pass**: +14.3 % hover-thrust change caught, re-identified to 0.6019 (truth 0.6026); in wind, L1 RMS 0.14 m vs 0.51 m without (at drone B's 1.5 m/s cap) |
+| 5. Results logged | **pass** |
+
+Earlier PX4 runs showed the same narrow margins, landing on whichever drone came closest that run
+(e.g. drone A capped at 3 m/s after a 0.55 m envelope error; drone B accepted with 0.49 m).
+Running on PX4 also surfaced real-time problems the lock-stepped simulators cannot show; they are
+fixed in the code:
+- the identification fits (about 1 s of CPU) paused the setpoint stream, so PX4 left offboard mode
+  and landed. The fits now run in a worker process while the pilot keeps holding position;
+- the 100 Hz loop is paced on PX4's odometry clock on a fixed 10 ms grid;
+- with no GNSS, PX4 cannot correct the simulated magnetometer's declination, so drone A takes its yaw
+  from vision;
+- Gazebo's model origin sits 0.24 m below the x500's body, which made ground-truth speed read up to
+  0.3 m/s high while pitching. Scoring now uses the body (`base_link`).
+
 Ground-station replays of a full indoor and outdoor mission:
 [`results/gcs_indoor.html`](results/gcs_indoor.html), [`results/gcs_outdoor.html`](results/gcs_outdoor.html).
 
@@ -145,7 +173,7 @@ Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code writ
 | 1.7 | `missions.py`: 100 Hz mission runner; rectangle, corridor sweep, lawnmower | ✅ | runs on both drones |
 | 1.8 | `experiments/two_drone_trial.py`: the Phase-1 gate | ✅ | all 5 criteria pass |
 | 1.9 | `experiments/random_airframes.py`: 20 random airframes | ✅ | 20 / 20 |
-| 1.10 | test suite | ✅ | 74 tests pass |
+| 1.10 | test suite | ✅ | 75 tests pass |
 
 ### Phase 2: second simulator, ROS 2 + PX4
 
@@ -156,9 +184,9 @@ Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code writ
 | 2.3 | PX4 flight interface over `px4_msgs` | ✅ | PX4 v1.17 SITL, Gazebo x500: arm → offboard → climb 2.00 m → hover 0.02–0.04 m from target → land → disarm (`bash scripts/px4_sitl_hover.sh`) |
 | 2.4 | ENU/FLU ↔ NED/FRD frame conversions | ✅ | round-trip tests |
 | 2.5 | ROS 2 node + launch file | 📝 | built; the full-stack node and launch file have not been run on PX4 yet |
-| 2.6 | Two airframes in the second simulator | 🔁 | **MuJoCo** instead of Gazebo (no Ubuntu / `sudo` on the dev machine) |
-| 2.7 | Two-drone trial in the second simulator | 🔁 | MuJoCo: all 5 criteria pass |
-| 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 |
+| 2.6 | Two airframes in the second simulator | ✅ | Gazebo: PX4's x500 (GNSS off, vision odometry) + a generated 4.2 kg hexacopter, payload variant and gusty wind world (`scripts/px4_sitl_assets.py`); also MuJoCo |
+| 2.7 | Two-drone trial in the second simulator | ✅ | MuJoCo: 5 / 5 criteria. **PX4 SITL + Gazebo: 3 / 5**, misses are narrow margins on drone B (see §3) |
+| 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 (not yet on PX4) |
 | 2.9 | ArduPilot backend (optional) | ⬜ | optional in the plan |
 
 ### Phase 3: perception, estimation, mapping, planning ✅ gate passes (on MuJoCo)
@@ -220,7 +248,7 @@ Python ≥ 3.10. MuJoCo is optional (only needed for the `--backend mujoco` runs
 ```bash
 python -m venv --system-site-packages .venv      # system site packages: reuse an installed MuJoCo
 .venv/Scripts/python -m pip install -e .[dev]    # Linux/macOS: .venv/bin/python
-.venv/Scripts/python -m pytest -q                # 74 tests, about 2 min
+.venv/Scripts/python -m pytest -q                # 75 tests, about 3 min
 ```
 
 | Command | What it shows | Wall time (8 cores) |
@@ -231,6 +259,7 @@ python -m venv --system-site-packages .venv      # system site packages: reuse a
 | `python experiments/phase3_navigation.py` | obstacle courses, fog, exploration, GNSS handover | ~2 min |
 | `python experiments/sar_scenarios.py` | mock SAR missions, injected faults, detector evaluation | ~6 min |
 | `python experiments/export_site_data.py` | re-flies obstacle course 0 and refreshes the website's flight data | ~1 min |
+| `python experiments/export_trials.py` | bundles the trial traces of all three simulators for the website | seconds |
 | `python experiments/watch_mujoco.py [--scene course\|building\|field] [--speed 4] [--record out.mp4]` | **watch it fly**: live MuJoCo 3-D viewer and/or an MP4 with the flown path, confirmed victims and a status overlay (`pip install -e .[video]` for MP4) | real time ÷ speed |
 
 Every script writes a Markdown report (and plots) to [`results/`](results).
@@ -238,8 +267,9 @@ Every script writes a Markdown report (and plots) to [`results/`](results).
 **PX4 / ROS 2 (Ubuntu 24.04, e.g. a WSL 2 `Ubuntu-24.04` distro):** `bash scripts/setup_dev.sh`
 installs ROS 2 Jazzy, PX4 v1.17.0 (simulation toolchain), Gazebo Harmonic and the XRCE-DDS agent
 (it prints every privileged command and asks first; `--yes` skips the prompts), and builds `ros2_ws`
-and PX4 SITL. Then `bash scripts/px4_sitl_hover.sh` starts headless SITL + the agent and runs the CTBR
-hover test. Notes from the first install: on networks with broken IPv6 the script switches apt/curl
+and PX4 SITL, and installs the trial's Gazebo models, wind world and airframes
+(`scripts/px4_sitl_assets.py`). Then `make sitl-hover` runs the CTBR hover test and `make trial-px4`
+the full two-drone trial (about 25 min, a fresh headless SITL per flight). Notes from the first install: on networks with broken IPv6 the script switches apt/curl
 to IPv4; PX4's Python requirements must keep Ubuntu's numpy 1.26 (install with a `PIP_CONSTRAINT`
 file containing `numpy==1.26.4` and `pandas<3`) so ROS's Python stays intact.
 
@@ -268,8 +298,9 @@ reason. The important ones:
 
 **Limitations (be aware of these before relying on any number above):**
 
-- Everything is simulation. The Phase 2–4 gates ran on MuJoCo; on PX4 SITL + Gazebo only the CTBR hover
-  test has run so far (the two-drone trial and SAR missions have not been flown on PX4 yet).
+- Everything is simulation. The Phase 3–4 gates ran on MuJoCo. On PX4 SITL + Gazebo the two-drone trial
+  runs (3 / 5 criteria; drone B's tracking sits right at the 0.5 m envelope limit), but the SAR
+  missions have not been flown on PX4 yet.
 - Simulated drifting odometry stands in for real VIO / LIO.
 - RGB detections come from an emulator; a trained detector (e.g. YOLO on HERIDAL / SeaDronesSee,
   licences permitting) is still needed.
@@ -279,8 +310,8 @@ reason. The important ones:
 
 **Next steps:**
 
-1. Finish Phase 2 on PX4: run onboarding and the two-drone trial in PX4 SITL + Gazebo (x500 plus a
-   hexacopter model), then bring up the full stack with the launch file.
+1. Finish Phase 2 on PX4: tune the generated hexacopter's PX4 rate loop (its tracking sits at the
+   envelope limit), run random airframes on PX4, then bring up the full SAR stack with the launch file.
 2. Train and export the RGB / thermal detector (ONNX / TensorRT) and swap it in for the emulator.
 3. Replace simulated odometry with OpenVINS / FAST-LIO2.
 4. Add planning headroom (larger margin or jerk-limited replanning) for the tight courses.
@@ -305,12 +336,13 @@ sar_autonomy/            core autonomy, ROS-free
   sim/                   ground truth: NumPy and MuJoCo simulators, sensor models, worlds
 airframes/               drone descriptors (human-written YAML)
 experiments/             gate scripts; each writes a report to results/
-tests/                   pytest suite (74 tests)
+tests/                   pytest suite (75 tests)
 results/                 reports, plots, identified models, ground-station replays
 docs/                    showcase website (static; open docs/index.html)
-ros2_ws/src/             ROS 2 packages for PX4 (built; hover test passes in SITL)
+ros2_ws/src/             ROS 2 packages for PX4 (two-drone trial runs in SITL)
 scripts/setup_dev.sh     Ubuntu 24.04 setup for ROS 2 + PX4 + Gazebo
 scripts/px4_sitl_hover.sh  headless PX4 SITL + agent + CTBR hover test
+scripts/px4_sitl_assets.py Gazebo hexacopter + payload model, wind world, PX4 airframes 4050/4051
 BUILD_PLAN.md            phase-by-phase plan, specs, acceptance tests, status (§12)
 CLAUDE.md                rules for Claude Code working in this repo
 ```

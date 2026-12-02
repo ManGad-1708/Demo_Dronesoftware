@@ -75,6 +75,6 @@ def params_from_px4(p: dict) -> dict:
              (8, 0): "octo_x", (8, 1): "octo_plus"}.get((int(p.get("CA_ROTOR_COUNT", 0)), int(p.get("CA_AIRFRAME_GEOM", 0))),
                                                          "unknown")
     return {"FRAME_CLASS": "multirotor", "FRAME_TYPE": frame, "MOT_COUNT": int(p.get("CA_ROTOR_COUNT", 0)),
-            "BAT_CELLS": int(p.get("BAT1_N_CELLS", 0)), "SENS_GNSS_EN": int(p.get("GPS_1_CONFIG", 0) != 0),
+            "BAT_CELLS": int(p.get("BAT1_N_CELLS", 0)), "SENS_GNSS_EN": int(p.get("GPS_1_CONFIG", 0) != 0 or p.get("SIM_GZ_EN_GPS", 0) == 1),
             "CAL_ACC_OK": int(p.get("CAL_ACC0_ID", 0) != 0), "CAL_GYRO_OK": int(p.get("CAL_GYRO0_ID", 0) != 0),
             "CAL_MAG_OK": int(p.get("CAL_MAG0_ID", 0) != 0)}

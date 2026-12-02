@@ -11,11 +11,14 @@ estimate and the commands we send. Frames: world ENU, body FLU. SI units.
 from __future__ import annotations
 
 import math
+import multiprocessing as mp
+import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from .control import rot_from_b3_yaw, yaw_of
+from .control import Reference, rot_from_b3_yaw, yaw_of
 from .discovery import CapabilityManifest, gate_missions
 from .flight_interface import FlightInterface
 from .governor import speed_limit
@@ -107,6 +110,23 @@ def fit_second_order_delay(t: np.ndarray, y: np.ndarray, steps: list[tuple[float
                         "K": float(k[i]), "tau": float(2.0 * z / wn)}
     best["rmse"] = math.sqrt(best["sse"] / len(t))
     return best
+
+
+def fit_doublet(t: np.ndarray, y: np.ndarray, steps: list[tuple[float, float]]) -> tuple[dict, dict]:
+    """Both rate-response fits for one doublet (a top-level function so a worker process can run it)."""
+    return fit_second_order_delay(t, y, steps), fit_first_order_delay(t, y, steps)
+
+
+_POOL: ProcessPoolExecutor | None = None
+
+
+def _pool() -> ProcessPoolExecutor:
+    """One spawned worker process, created on first use and reused (spawn, not fork: the flight
+    interface process runs ROS / Gazebo threads that must not be duplicated)."""
+    global _POOL
+    if _POOL is None:
+        _POOL = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+    return _POOL
 
 
 def fit_drag(acc: np.ndarray, R: np.ndarray, v: np.ndarray) -> dict:
@@ -234,18 +254,36 @@ class Onboarding:
                 t.append(pl.state.t)
                 w.append(pl.state.w[axis])
                 pl.raw(u, r)
-            # include a short pre-step baseline from the hold
-            tt, ww = np.array(t), np.array(w)
-            steps = [(t_s, amp), (t_s + half, -2 * amp), (t_s + 2 * half, amp)]
-            fit = fit_second_order_delay(tt, ww, steps)
-            fit["first_order"] = fit_first_order_delay(tt, ww, steps)
-            fit["axis"] = "roll" if axis == 0 else "pitch"
-            fits.append(fit)
             pl.tag = "recover"
             for _ in range(int(0.5 / self.fi.companion_dt)):
                 pl.attitude(0.0, 0.0, self.yaw0, target[2])
             self._brake_and_return(target)
+            # fit once the vehicle is back in a hover (the fits take ~1 s of CPU)
+            tt, ww = np.array(t), np.array(w)
+            steps = [(t_s, amp), (t_s + half, -2 * amp), (t_s + 2 * half, amp)]
+            fit, first = self._compute_holding(target, fit_doublet, tt, ww, steps)
+            fit["first_order"] = first
+            fit["axis"] = "roll" if axis == 0 else "pitch"
+            fits.append(fit)
         return fits
+
+    def _compute_holding(self, target: np.ndarray, fn, *args):
+        """Run an identification fit without starving the control loop. On a real-time vehicle
+        (``fi.realtime``: PX4, hardware) the fit runs in a worker *process* while the pilot keeps
+        holding ``target``: a paused setpoint stream makes PX4 leave offboard, and a worker thread
+        is not enough because it competes with the control loop for Python's GIL (it caused
+        0.1-0.3 s setpoint gaps in SITL). The lock-stepped simulators stand still while Python
+        computes, so there it runs inline and stays deterministic."""
+        if not getattr(self.fi, "realtime", False):
+            return fn(*args)
+        fut = _pool().submit(fn, *args)
+        self.pilot.tag = "hold_compute"
+        t_end = time.monotonic() + 60.0
+        while not fut.done():
+            if time.monotonic() > t_end:
+                raise OnboardingAborted("identification fit did not finish in 60 s")
+            self.pilot.cycle(Reference(p=target.copy(), yaw=self.yaw0))
+        return fut.result()
 
     # ------------------------------------------------------------------ (e)
     def climb_pulse(self, duration: float = 0.3) -> float:

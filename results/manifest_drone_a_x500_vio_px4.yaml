@@ -1,0 +1,63 @@
+airframe_name: drone-a-small-quad
+autopilot:
+  autopilot: PX4
+  version: '1.17'
+  capabilities:
+  - OFFBOARD
+  - CTBR
+frame_type: quad_x
+motor_count: 4
+battery_cells: 4
+sensors:
+- device_id: 8086:0b07
+  bus: usb
+  type: depth_camera
+  driver: realsense_d4xx
+  obstacle_range_m: 5.0
+  latency_s: 0.05
+  hfov_deg: 87.0
+  extrinsics:
+  - 0.08
+  - 0.0
+  - 0.02
+  - 0
+  - 0
+  - 0
+  frame: front_cam
+- device_id: 8086:0b07
+  bus: usb
+  type: rgb_camera
+  driver: realsense_d4xx
+  hfov_deg: 87.0
+- device_id: 046d:0892
+  bus: usb
+  type: rgb_camera
+  driver: uvc_camera
+  hfov_deg: 78.0
+unknown_devices: []
+estimator: visual_inertial_odometry
+obstacle_sensor: realsense_d4xx
+d_sense_m: 5.0
+perception_latency_s: 0.05
+detection_cameras:
+- type: rgb_camera
+  driver: realsense_d4xx
+  hfov_deg: 87.0
+- type: rgb_camera
+  driver: uvc_camera
+  hfov_deg: 78.0
+max_tilt_deg: 45.0
+missions:
+  indoor_search:
+    allowed: true
+    reason: depth source present
+  outdoor_search:
+    allowed: false
+    reason: needs GNSS
+  high_speed:
+    allowed: true
+    reason: obstacle sensing present; thrust-to-weight pending onboarding
+  night:
+    allowed: false
+    reason: needs thermal + (LiDAR or GNSS)
+warnings: []

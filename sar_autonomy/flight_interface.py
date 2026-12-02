@@ -26,6 +26,7 @@ class VehicleState:
 
 class FlightInterface(ABC):
     companion_dt: float = 0.01   # autonomy loop period (100 Hz)
+    realtime: bool = False       # True when the vehicle keeps flying while the autonomy computes
 
     @abstractmethod
     def autopilot_version(self) -> dict: ...

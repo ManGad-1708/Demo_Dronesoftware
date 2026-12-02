@@ -3,378 +3,212 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SAR Autonomy: a hardware-agnostic flight stack for search-and-rescue drones</title>
-<meta name="description" content="One autonomy stack that measures any multirotor in a short onboarding flight, adapts its control and speed limits, and flies indoor and outdoor search-and-rescue missions. Results from MuJoCo simulation.">
+<title>SAR Autonomy: one flight stack for any search-and-rescue drone</title>
+<meta name="description" content="An autonomy stack that measures any multirotor in a short onboarding flight, adapts its control and speed limits, and flies indoor and outdoor search-and-rescue missions. Tested on NumPy, MuJoCo and PX4 SITL + Gazebo.">
+<meta name="theme-color" content="#06140d">
 <link rel="stylesheet" href="style.css">
-<script>
-  // apply a saved theme before first paint
-  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
 </head>
 <body>
 
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="#">SAR Autonomy</a>
-    <nav>
-      <a href="#watch">Watch it fly</a>
-      <a href="#how">How it works</a>
-      <a href="#onboarding">Onboarding</a>
-      <a href="#governor">Speed governor</a>
-      <a href="#flight">Navigation</a>
-      <a href="#sar">SAR missions</a>
-      <a href="#status">Task status</a>
+    <a class="brand" href="#"><span class="mark" aria-hidden="true"></span>SAR Autonomy</a>
+    <nav aria-label="Sections">
+      <a href="#watch">Watch</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#trial">Two drones</a>
+      <a href="#governor">Speed</a>
+      <a href="#flight">Navigate</a>
+      <a href="#sar">Search</a>
     </nav>
-    <button id="theme" class="ghost" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
+    <a class="gh" href="https://github.com/ManGad-1708/Demo_Dronesoftware" target="_blank" rel="noopener">GitHub ↗</a>
   </div>
 </header>
 
 <main>
 
-<!-- ───────────────────────────── hero ───────────────────────────── -->
+<!-- hero -->
 <section class="hero">
   <div class="wrap">
-    <p class="eyebrow">Hardware-agnostic autonomy for search-and-rescue multirotors</p>
-    <h1>Bolt it onto any drone. It measures the airframe, then flies the search.</h1>
-    <p class="lede">
-      A human writes a short descriptor (geometry, sensors; no mass, thrust or gains).
-      The stack discovers the hardware, flies a short system-identification sequence, builds a
-      <em>Vehicle Model</em>, and derives every controller gain and speed limit from it. The same code
-      then maps buildings, plans around obstacles, finds people with depth and thermal cameras,
-      and returns home on low battery, lost datalink or operator command.
-    </p>
-    <div class="tiles">
-      <div class="tile"><div class="tile-l">Victims found in mock missions</div><div class="tile-v">39 / 40</div><div class="tile-s">mean position error 0.17 m</div></div>
-      <div class="tile"><div class="tile-l">Collisions</div><div class="tile-v">0</div><div class="tile-s">20 obstacle courses, 3 fog runs, 3 buildings, 13 missions</div></div>
-      <div class="tile"><div class="tile-l">Random airframes flown, no tuning</div><div class="tile-v">28 / 28</div><div class="tile-s">quads, hexes, octos · 0.65–7.7 kg</div></div>
-      <div class="tile"><div class="tile-l">Hover thrust identification error</div><div class="tile-v">≤ 0.1 %</div><div class="tile-s">latency within 8 ms of truth</div></div>
+    <p class="eyebrow">Hardware-agnostic autonomy for search-and-rescue drones</p>
+    <h1>Bolt it onto any drone.<br><span>It measures the airframe, then flies the search.</span></h1>
+    <p class="lede">No hand-tuned gains: a 2-minute onboarding flight identifies the drone, and every controller gain and speed limit follows from what it measured.</p>
+    <div class="stats">
+      <div class="stat"><div class="stat-v" data-count="39" data-suffix=" / 40">0</div><div class="stat-l">victims found in mock missions</div></div>
+      <div class="stat"><div class="stat-v" data-count="0">0</div><div class="stat-l">collisions: 20 courses, 3 fog runs, 13 missions</div></div>
+      <div class="stat"><div class="stat-v" data-count="28" data-suffix=" / 28">0</div><div class="stat-l">random airframes flown untuned</div></div>
+      <div class="stat"><div class="stat-v" data-count="0.1" data-prefix="≤ " data-suffix=" %" data-dec="1">0</div><div class="stat-l">hover-thrust identification error</div></div>
     </div>
-    <p class="note">All results are from simulation: a NumPy rigid-body simulator and an independent
-      <strong>MuJoCo</strong> backend for the Phase 2–4 gates. The PX4 path also runs: in PX4 v1.17 SITL with Gazebo,
-      the same CTBR bridge arms, climbs, hovers within 4 cm and lands an x500. See <a href="#status">task status</a>.</p>
+    <div class="engines"><span>Same code on</span><b>NumPy sim</b><b>MuJoCo</b><b>PX4 v1.17 SITL + Gazebo</b><span class="muted">· simulation only, not yet flown on hardware</span></div>
   </div>
 </section>
 
-<!-- ───────────────────────────── videos ───────────────────────────── -->
+<!-- videos -->
 <section id="watch">
   <div class="wrap">
-    <h2>Watch it fly</h2>
-    <p class="sub">Recorded from the MuJoCo simulation with <code>experiments/watch_mujoco.py</code>. The autonomy code runs
-      exactly as in the experiments. Blue line: flown path · yellow halo: the drone · green spheres: confirmed victims.
-      The bar along the top shows time, ground speed, victims confirmed and the latest mission event.</p>
-    <div class="presets" id="vid-tabs">
-      <button class="chip on" data-vid="building">Indoor search · 8×</button>
-      <button class="chip" data-vid="field">Outdoor thermal search · 8×</button>
-      <button class="chip" data-vid="course">Obstacle course · real time</button>
+    <div class="head"><p class="kicker">Watch it fly</p><h2>Three missions, recorded in MuJoCo</h2></div>
+    <div class="seg" id="vid-tabs" role="tablist">
+      <button class="on" data-vid="building">Indoor search</button>
+      <button data-vid="field">Thermal field search</button>
+      <button data-vid="course">Obstacle course</button>
     </div>
-    <figure class="panel video-panel">
+    <figure class="card video">
       <video id="vid" controls muted playsinline preload="metadata" poster="videos/building.jpg">
         <source id="vid-src" src="videos/building.mp4" type="video/mp4">
-        Your browser can't play this video: <a href="videos/building.mp4">download it</a>.
       </video>
       <figcaption id="vid-cap"></figcaption>
     </figure>
   </div>
 </section>
 
-<!-- ───────────────────────────── how it works ───────────────────────────── -->
-<section id="how">
+<!-- pipeline -->
+<section id="pipeline" class="tint">
   <div class="wrap">
-    <h2>How it works</h2>
-    <p class="sub">Setup runs once per airframe (and a 10-second fingerprint before every flight). The flight loop runs at 100 Hz.
-      Everything above the <code>FlightInterface</code> is identical on every simulator and on PX4.</p>
-    <div class="diagram" role="img" aria-label="Architecture: descriptor, discovery, capability manifest, onboarding flight and vehicle model feed the 100 Hz loop of mission, navigation, governor, controller and runtime assurance, which talks to the FlightInterface backends.">
-      <svg viewBox="0 0 1100 400" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M0,0 L10,5 L0,10 z" class="d-arrowhead"/>
-          </marker>
-        </defs>
-        <text x="10" y="22" class="d-lane">ONCE PER AIRFRAME</text>
-        <g class="d-box"><rect x="10" y="34" width="190" height="60" rx="8"/><text x="105" y="60">Drone descriptor</text><text x="105" y="79" class="d-s">human-written YAML</text></g>
-        <g class="d-box"><rect x="232" y="34" width="190" height="60" rx="8"/><text x="327" y="60">Discovery</text><text x="327" y="79" class="d-s">probe flight controller, sensors</text></g>
-        <g class="d-box"><rect x="454" y="34" width="190" height="60" rx="8"/><text x="549" y="60">Capability manifest</text><text x="549" y="79" class="d-s">what it has, which missions</text></g>
-        <g class="d-box"><rect x="676" y="34" width="190" height="60" rx="8"/><text x="771" y="60">Onboarding flight</text><text x="771" y="79" class="d-s">system identification, ~90 s</text></g>
-        <g class="d-box d-key"><rect x="898" y="34" width="190" height="60" rx="8"/><text x="993" y="60">Vehicle model</text><text x="993" y="79" class="d-s">hover thrust, lag, drag, tilt</text></g>
-        <line x1="200" y1="64" x2="230" y2="64" class="d-line" marker-end="url(#ah)"/>
-        <line x1="422" y1="64" x2="452" y2="64" class="d-line" marker-end="url(#ah)"/>
-        <line x1="644" y1="64" x2="674" y2="64" class="d-line" marker-end="url(#ah)"/>
-        <line x1="866" y1="64" x2="896" y2="64" class="d-line" marker-end="url(#ah)"/>
-
-        <!-- manifest -> mission gating -->
-        <path d="M549 94 V128 H160 V196" class="d-line d-soft" marker-end="url(#ah)"/>
-        <text x="175" y="122" class="d-s d-left">mission gating (indoor / outdoor / high-speed / night)</text>
-        <!-- vehicle model -> governor + controller + RA -->
-        <path d="M993 94 V156 H475 V196" class="d-line d-soft" marker-end="url(#ah)"/>
-        <path d="M655 156 V196" class="d-line d-soft" marker-end="url(#ah)"/>
-        <path d="M835 156 V196" class="d-line d-soft" marker-end="url(#ah)"/>
-        <text x="1000" y="150" class="d-s d-left">every gain and limit</text>
-
-        <text x="10" y="186" class="d-lane">EVERY FLIGHT · 100 Hz</text>
-        <g class="d-box"><rect x="10" y="198" width="170" height="64" rx="8"/><text x="95" y="225">SAR mission</text><text x="95" y="244" class="d-s">behaviour tree, monitors</text></g>
-        <g class="d-box"><rect x="210" y="198" width="170" height="64" rx="8"/><text x="295" y="225">Navigation</text><text x="295" y="244" class="d-s">map, plan, explore</text></g>
-        <g class="d-box"><rect x="390" y="198" width="170" height="64" rx="8"/><text x="475" y="225">Speed governor</text><text x="475" y="244" class="d-s">stop within what it sees</text></g>
-        <g class="d-box"><rect x="570" y="198" width="170" height="64" rx="8"/><text x="655" y="225">Controller + L1</text><text x="655" y="244" class="d-s">thrust + body rates</text></g>
-        <g class="d-box"><rect x="750" y="198" width="170" height="64" rx="8"/><text x="835" y="225">Runtime assurance</text><text x="835" y="244" class="d-s">Simplex safety fallback</text></g>
-        <g class="d-box d-key"><rect x="950" y="198" width="140" height="64" rx="8"/><text x="1020" y="225">FlightInterface</text><text x="1020" y="244" class="d-s">one API</text></g>
-        <line x1="180" y1="230" x2="208" y2="230" class="d-line" marker-end="url(#ah)"/>
-        <line x1="380" y1="230" x2="388" y2="230" class="d-line" marker-end="url(#ah)"/>
-        <line x1="560" y1="230" x2="568" y2="230" class="d-line" marker-end="url(#ah)"/>
-        <line x1="740" y1="230" x2="748" y2="230" class="d-line" marker-end="url(#ah)"/>
-        <line x1="920" y1="230" x2="948" y2="230" class="d-line" marker-end="url(#ah)"/>
-
-        <!-- perception -->
-        <g class="d-box"><rect x="10" y="318" width="550" height="64" rx="8"/><text x="285" y="344">Perception</text><text x="285" y="363" class="d-s">depth / LiDAR → occupancy map + live sensing range (fog) · thermal + RGB → victim tracks</text></g>
-        <path d="M95 318 V264" class="d-line d-soft" marker-end="url(#ah)"/>
-        <path d="M295 318 V264" class="d-line d-soft" marker-end="url(#ah)"/>
-        <path d="M475 318 V264" class="d-line d-soft" marker-end="url(#ah)"/>
-
-        <!-- backends -->
-        <g class="d-box d-be"><rect x="640" y="318" width="140" height="64" rx="8"/><text x="710" y="345">NumPy sim</text><text x="710" y="364" class="d-s">Phase 1</text></g>
-        <g class="d-box d-be"><rect x="795" y="318" width="140" height="64" rx="8"/><text x="865" y="345">MuJoCo</text><text x="865" y="364" class="d-s">Phases 2–4</text></g>
-        <g class="d-box d-be"><rect x="950" y="318" width="140" height="64" rx="8"/><text x="1020" y="345">PX4 SITL</text><text x="1020" y="364" class="d-s">hover test passes</text></g>
-        <path d="M1020 262 V290 H710 V316" class="d-line" marker-end="url(#ah)"/>
-        <path d="M865 290 V316" class="d-line" marker-end="url(#ah)"/>
-        <path d="M1020 290 V316" class="d-line" marker-end="url(#ah)"/>
-      </svg>
-    </div>
-
-    <h3>Main components</h3>
-    <div class="cards" id="cards"></div>
+    <div class="head"><p class="kicker">Pipeline</p><h2>From an unknown drone to a search mission</h2></div>
+    <ol class="steps" id="steps"></ol>
+    <div class="card step-detail" id="step-detail" aria-live="polite"></div>
   </div>
 </section>
 
-<!-- ───────────────────────────── onboarding ───────────────────────────── -->
-<section id="onboarding" class="alt">
+<!-- two-drone trial -->
+<section id="trial">
   <div class="wrap">
-    <h2>Onboarding: measuring an unknown airframe</h2>
-    <p class="sub">About 90 seconds of automatic flight: lift-off ramp → hover (hover thrust) → rate doublets
-      (motor lag and latency, second-order fit) → climb pulse (cross-check) → level dash (drag) → envelope ramp at 30 / 60 / 80 %.
-      Truth comes from the simulator and is used only for scoring.</p>
+    <div class="head"><p class="kicker">Two drones, one codebase</p><h2>The same trial on three simulators</h2>
+      <p class="sub">A small quad and a 4.2 kg hexacopter: discover, onboard, then fly their missions. Pick a simulator and a flight.</p></div>
 
-    <div class="grid2">
-      <div class="panel">
-        <h3>Two very different drones, identified vs truth (MuJoCo)</h3>
-        <div class="table-wrap">
-        <table class="num">
-          <thead><tr><th></th><th colspan="2">Drone A · 5″ quad</th><th colspan="2">Drone B · 13″ hex</th></tr>
-            <tr><th>Parameter</th><th>identified</th><th>truth</th><th>identified</th><th>truth</th></tr></thead>
-          <tbody>
-            <tr><td>Hover thrust (u_hover)</td><td>0.2453</td><td>0.2453</td><td>0.5285</td><td>0.5282</td></tr>
-            <tr><td>Thrust-to-weight</td><td>4.076</td><td>4.077</td><td>1.892</td><td>1.893</td></tr>
-            <tr><td>Latency (ms)</td><td>35.0</td><td>30</td><td>63.8</td><td>60</td></tr>
-            <tr><td>Rate-loop lag τ (ms)</td><td>37.3</td><td>39</td><td>97.8</td><td>98</td></tr>
-            <tr><td>Drag k (1/m)</td><td>0.0121</td><td>0.0123</td><td>0.0135</td><td>0.0143</td></tr>
-          </tbody>
-        </table>
-        </div>
-        <h3 class="mt">What the stack did with it</h3>
-        <div class="table-wrap">
-        <table class="num">
-          <thead><tr><th></th><th>Drone A</th><th>Drone B</th></tr></thead>
-          <tbody>
-            <tr><td>Max tilt</td><td>45°</td><td>30°</td></tr>
-            <tr><td>High-speed mode</td><td>allowed</td><td>gated off (TW &lt; 2)</td></tr>
-            <tr><td>Governor v_max</td><td>5.81 m/s (stopping distance)</td><td>5.00 m/s (mode cap)</td></tr>
-            <tr><td>Common course, max / RMS error</td><td>0.20 / 0.08 m</td><td>0.50 / 0.30 m</td></tr>
-            <tr><td>Runtime-assurance trips</td><td>0</td><td>0</td></tr>
-          </tbody>
-        </table>
-        </div>
+    <div class="controls">
+      <div class="seg" id="eng-tabs"></div>
+      <div class="seg" id="drone-tabs"></div>
+    </div>
+
+    <div class="trial-grid">
+      <div class="card">
+        <div class="ident" id="ident"></div>
+        <ul class="gates" id="gates"></ul>
+        <p class="note" id="eng-note"></p>
       </div>
-      <div class="panel">
-        <h3>Latency identified vs true, 28 random airframes</h3>
-        <p class="cap">Each dot is one random quad / hex / octo (mass 0.65–7.7 kg, thrust-to-weight 1.8–5). On the diagonal = perfect.
-          The fit reads 2–8 ms high on every airframe; that errs on the safe side (slightly gentler gains, slightly lower speed limit).</p>
-        <div id="lat-chart" class="chart" style="height:320px"></div>
-        <div class="legend" id="lat-legend"></div>
-        <details><summary>Table view</summary><div class="table-wrap"><table class="num" id="lat-table"></table></div></details>
+      <div class="card">
+        <div class="seg small" id="mission-tabs"></div>
+        <div class="flight-grid">
+          <div><div id="path-chart" class="chart path"></div></div>
+          <div>
+            <div id="tspeed-chart" class="chart" style="height:180px"></div>
+            <div id="terr-chart" class="chart" style="height:120px"></div>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i class="ln dash"></i>reference</span><span><i class="ln g"></i>flown (ground truth)</span><span><i class="ln k dash"></i>speed limit</span>
+        </div>
+        <div class="scrub"><button class="play" id="t-play">▶</button><input type="range" id="t-scrub" min="0" max="100" value="100" aria-label="Flight time"><span id="t-time" class="mono">–</span></div>
       </div>
     </div>
 
-    <div class="grid2 mt">
-      <div class="panel">
-        <h3>Pre-flight fingerprint catches an unannounced payload</h3>
-        <p>Before every flight the drone hovers for a few seconds and compares hover thrust against its stored model.
-          With a hidden +0.6 kg payload on Drone B:</p>
-        <div class="compare">
-          <div><div class="tile-l">Stored u_hover</div><div class="big">0.5285</div></div>
-          <div class="arrow">→</div>
-          <div><div class="tile-l">Measured</div><div class="big">0.6040</div><div class="tile-s">+14.3 %: mismatch</div></div>
-          <div class="arrow">→</div>
-          <div><div class="tile-l">Re-identified</div><div class="big">0.6036</div><div class="tile-s">truth 0.6037</div></div>
-        </div>
+    <div class="trial-grid three mt">
+      <div class="card">
+        <h3>Hidden payload, caught</h3>
+        <p class="cap">Before every flight the drone hovers briefly and checks its hover thrust against the stored model. Drone B carries an unannounced +0.6 kg:</p>
+        <div class="fp" id="fp"></div>
       </div>
-      <div class="panel">
-        <h3>L1 adaptive control in 4 m/s wind with gusts (Drone B)</h3>
-        <p>The L1 term estimates the unmodelled force (wind, payload, wrong drag) and cancels it.</p>
+      <div class="card">
+        <h3>L1 adaptive control in 4 m/s wind</h3>
+        <p class="cap">RMS tracking error, drone B on the common course with gusts.</p>
         <div class="bars" id="l1-bars"></div>
-        <p class="cap">Without L1 the tracking error exceeded the 1 m safety bound and runtime assurance tripped.</p>
+      </div>
+      <div class="card">
+        <h3>28 random airframes</h3>
+        <p class="cap">Identified latency vs truth. Quads, hexes and octos, 0.65–7.7 kg.</p>
+        <div id="lat-chart" class="chart" style="height:180px"></div>
+        <div class="legend" id="lat-legend"></div>
       </div>
     </div>
-    <figure class="panel mt"><img src="assets/l1_wind_mujoco.png" alt="Drone B on the common course in wind with L1 on and off: path and tracking error over time" loading="lazy"><figcaption>L1 on vs off, common course in wind (MuJoCo). The red curve shoots up after runtime assurance trips at about 14 s: in fallback the drone holds its position while the course reference keeps moving.</figcaption></figure>
   </div>
 </section>
 
-<!-- ───────────────────────────── governor ───────────────────────────── -->
-<section id="governor">
+<!-- governor -->
+<section id="governor" class="dark">
   <div class="wrap">
-    <h2>Speed governor: never faster than it can stop</h2>
-    <p class="sub">The drone must always be able to stop inside what it can currently see:
-      <code>v·t<sub>react</sub> + v²/(2·a<sub>brake</sub>) ≤ d<sub>sense</sub> − 1 m</code>. Every input comes from the Vehicle Model, so a better sensor,
-      more thrust or lower latency raises the limit by itself. This calculator runs the same formula as <code>governor.py</code>.</p>
-    <div class="grid2">
-      <div class="panel">
-        <div class="presets"><span class="tile-l">Preset</span>
-          <button class="chip on" data-preset="A">Drone A (identified)</button>
-          <button class="chip" data-preset="B">Drone B (identified)</button>
-          <button class="chip" data-preset="D">Before onboarding</button>
+    <div class="head"><p class="kicker">Speed governor</p><h2>Never faster than it can stop</h2>
+      <p class="sub">Speed is capped so the drone can always stop inside what it currently sees: <code>v·t<sub>react</sub> + v²/2a<sub>brake</sub> ≤ d<sub>sense</sub> − 1 m</code>. Move the sliders.</p></div>
+    <div class="gov">
+      <div class="card">
+        <div class="seg small" id="presets">
+          <button class="on" data-preset="A">Drone A</button><button data-preset="B">Drone B</button><button data-preset="D">Before onboarding</button>
         </div>
         <div class="sliders" id="sliders"></div>
-        <label class="check"><input type="checkbox" id="g-hs" checked> High-speed mode allowed (needs thrust-to-weight ≥ 2)</label>
+        <label class="check"><input type="checkbox" id="g-hs" checked> High-speed mode (thrust-to-weight ≥ 2)</label>
       </div>
-      <div class="panel">
-        <div class="gov-out">
-          <div><div class="tile-l">Speed limit</div><div class="hero-num" id="g-v">–</div></div>
-          <div class="gov-terms" id="g-terms"></div>
-        </div>
-        <h3 class="mt">Speed limit vs sensing range, current settings</h3>
-        <div id="gov-chart" class="chart" style="height:240px"></div>
+      <div class="card">
+        <div class="gov-out"><div><div class="stat-l">Speed limit</div><div class="gov-v" id="g-v">–</div></div><div class="gov-terms" id="g-terms"></div></div>
+        <div id="gov-chart" class="chart" style="height:220px"></div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ───────────────────────────── navigation ───────────────────────────── -->
-<section id="flight" class="alt">
+<!-- navigation -->
+<section id="flight">
   <div class="wrap">
-    <h2>Navigation through an unknown obstacle course</h2>
-    <p class="sub">Drone A with only its forward depth camera and no prior map: it builds an occupancy map as it flies, plans with A*
-      plus clearance-preserving shortcuts, replans when new obstacles appear, and the governor slows it as fog cuts the
-      sensing range. Same course, three visibilities, recorded from MuJoCo.</p>
-    <div class="presets" id="fog-tabs"></div>
-    <div class="grid-map">
-      <div class="panel">
-        <canvas id="map" aria-label="Top view of the obstacle course: true obstacles, the map the drone built, and its flown path"></canvas>
-        <div class="legend">
-          <span><i class="sw sw-occ"></i>mapped obstacle</span>
-          <span><i class="sw sw-free"></i>mapped free space</span>
-          <span><i class="sw sw-true"></i>true obstacle outline</span>
-          <span><i class="sw sw-path"></i>flown path</span>
-        </div>
+    <div class="head"><p class="kicker">Navigate</p><h2>An unknown obstacle course, in fog</h2>
+      <p class="sub">Only a forward depth camera and no prior map. As fog shortens the sensing range, the governor slows the drone down.</p></div>
+    <div class="seg" id="fog-tabs"></div>
+    <div class="nav-grid">
+      <div class="card"><canvas id="map" aria-label="Top view of the course: mapped obstacles and the flown path"></canvas>
+        <div class="legend"><span><i class="sw occ"></i>mapped obstacle</span><span><i class="sw out"></i>true outline</span><span><i class="ln g"></i>flown path</span></div>
       </div>
-      <div class="panel">
-        <div class="stat-row" id="fog-stats"></div>
-        <h3 class="mt">Ground speed vs live speed limit</h3>
-        <div id="speed-chart" class="chart" style="height:250px"></div>
-        <div class="legend"><span><i class="ln" style="background:var(--s1)"></i>ground speed (truth)</span><span><i class="ln" style="background:var(--s2)"></i>governor limit from live sensing range</span></div>
-        <div class="scrub"><button id="play" class="chip">▶ Play</button><input type="range" id="scrub" min="0" max="100" value="100" aria-label="Replay time"><span id="scrub-t" class="mono">–</span></div>
-      </div>
-    </div>
-
-    <div class="grid2 mt">
-      <div class="panel">
-        <h3>Closest approach to any obstacle, 20 random courses</h3>
-        <p class="cap">Measured from the drone's centre to the nearest true obstacle surface. All 20 arrived, zero collisions.
-          The line marks the drone's own radius (0.19 m): three courses came within 3 cm of it, the tightest margin in the project.</p>
-        <div id="clr-chart" class="chart" style="height:240px"></div>
-        <div class="legend"><span><i class="ln" style="background:var(--ink)"></i>drone radius 0.19 m</span></div>
-      </div>
-      <div class="panel">
-        <h3>Exploration and GNSS handover</h3>
-        <div class="table-wrap">
-        <table class="num">
-          <thead><tr><th>Frontier exploration (400 s)</th><th>Building 0</th><th>Building 1</th><th>Building 2</th></tr></thead>
-          <tbody><tr><td>Floor mapped</td><td>99.4 %</td><td>99.5 %</td><td>99.5 %</td></tr>
-          <tr><td>Collisions</td><td>0</td><td>0</td><td>0</td></tr></tbody>
-        </table>
-        </div>
-        <p class="mt">Flying out of a building, back in, and out again with drifting odometry plus GNSS (lost indoors):
-          the largest jump in the position estimate was <strong>6 cm</strong>, median error outdoors 0.19 m, worst indoors 0.22 m.</p>
+      <div class="card">
+        <div class="mini-stats" id="fog-stats"></div>
+        <div id="speed-chart" class="chart" style="height:220px"></div>
+        <div class="legend"><span><i class="ln g"></i>ground speed</span><span><i class="ln k dash"></i>live speed limit</span></div>
+        <div class="scrub"><button class="play" id="play">▶</button><input type="range" id="scrub" min="0" max="100" value="100" aria-label="Replay time"><span id="scrub-t" class="mono">–</span></div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ───────────────────────────── SAR ───────────────────────────── -->
-<section id="sar">
+<!-- SAR -->
+<section id="sar" class="tint">
   <div class="wrap">
-    <h2>Search-and-rescue missions</h2>
-    <p class="sub">Drone A searches buildings with its depth + RGB cameras (frontier exploration). Drone B searches open fields from 30 m with
-      thermal (lawnmower coverage) in 3 m/s wind; each field also holds three hot non-human objects (38–50 °C, car-sized).
-      A detection becomes a candidate after two hits, is re-observed from a second viewpoint, and is confirmed only from different viewpoints.</p>
-
-    <div class="panel">
-      <div class="presets" id="replay-tabs">
-        <button class="chip on" data-src="replay/gcs_indoor.html">Indoor replay: building</button>
-        <button class="chip" data-src="replay/gcs_outdoor.html">Outdoor replay: open field</button>
-        <a class="chip" id="replay-open" href="replay/gcs_indoor.html" target="_blank" rel="noopener">Open full screen ↗</a>
+    <div class="head"><p class="kicker">Search</p><h2>Find people, confirm them, come home</h2>
+      <p class="sub">A victim is confirmed only after being seen from more than one viewpoint. Explore a mission replay, or inject a fault.</p></div>
+    <div>
+      <div class="card">
+        <div class="seg small" id="replay-tabs">
+          <button class="on" data-src="replay/gcs_indoor.html">Building · depth + RGB</button>
+          <button data-src="replay/gcs_outdoor.html">Open field · thermal</button>
+          <a id="replay-open" href="replay/gcs_indoor.html" target="_blank" rel="noopener">Full screen ↗</a>
+        </div>
+        <iframe id="replay" src="replay/gcs_indoor.html" title="Ground-station replay of a search mission" loading="lazy"></iframe>
       </div>
-      <iframe id="replay" src="replay/gcs_indoor.html" title="Ground-station replay of a search mission" loading="lazy"></iframe>
-      <p class="cap">Ground-station replay: the map the drone built, its flight path, confirmed victims (green) against true positions (squares), and the mission log.</p>
     </div>
-
-    <div class="grid2 mt">
-      <div class="panel">
-        <h3>9 mock scenarios</h3>
-        <div class="table-wrap"><table class="num" id="sar-table"></table></div>
-        <p class="cap">One victim missed in building 4; one false positive in open field 2. Every mission landed at home with no collisions.</p>
-      </div>
-      <div class="panel">
-        <h3>Injected faults and operator commands</h3>
-        <div class="presets" id="inj-tabs"></div>
+    <div class="sar-grid mt">
+      <div class="card">
+        <h3>Inject an event</h3>
+        <div class="seg small" id="inj-tabs"></div>
         <ol class="timeline" id="inj-log"></ol>
       </div>
+      <div class="mini-stats wide">
+        <div><div class="stat-v sm">39 / 40</div><div class="stat-l">victims found, 9 scenarios</div></div>
+        <div><div class="stat-v sm">0.17 m</div><div class="stat-l">mean position error</div></div>
+        <div><div class="stat-v sm">0.91 / 0.99</div><div class="stat-l">thermal precision / recall</div></div>
+        <div><div class="stat-v sm">4 / 4</div><div class="stat-l">injected events handled</div></div>
+      </div>
     </div>
-
-    <div class="grid3 mt">
-      <div class="tile"><div class="tile-l">Thermal detector precision</div><div class="tile-v">0.91</div><div class="tile-s">classical: temperature band + size</div></div>
-      <div class="tile"><div class="tile-l">Thermal detector recall</div><div class="tile-v">0.99</div><div class="tile-s">300 simulated frames, 117 people</div></div>
-      <div class="tile"><div class="tile-l">Mean victim position error</div><div class="tile-v">0.17 m</div><div class="tile-s">target &lt; 2 m</div></div>
-    </div>
-  </div>
-</section>
-
-<!-- ───────────────────────────── missions gallery ───────────────────────────── -->
-<section class="alt">
-  <div class="wrap">
-    <h2>Phase-1 missions on MuJoCo</h2>
-    <p class="sub">Path, speed against the governor limit, and tracking error for each drone's missions. Both drones peak just under their limit and never exceed it.</p>
-    <div class="presets" id="gal-tabs"></div>
-    <figure class="panel"><img id="gal-img" src="assets/mission_mujoco_0_0.png" alt="" loading="lazy"><figcaption id="gal-cap"></figcaption></figure>
-  </div>
-</section>
-
-<!-- ───────────────────────────── status ───────────────────────────── -->
-<section id="status">
-  <div class="wrap">
-    <h2>Task status against the build plan</h2>
-    <p class="sub">Every task in <code>BUILD_PLAN.md</code>. Where a substitute was used, the reason is recorded in §12 of the plan.</p>
-    <div class="legend" id="status-legend"></div>
-    <div class="table-wrap"><table id="status-table" class="status"></table></div>
-
-    <h3 class="mt">Known limitations</h3>
-    <ul class="plain">
-      <li>All results are in simulation. The Phase 2–4 gates ran on MuJoCo; on PX4 SITL + Gazebo only the CTBR hover test has run so far (arm, climb 2 m, hover within 4 cm, land, disarm). The two-drone trial and SAR missions have not been flown on PX4 yet.</li>
-      <li>Simulated drifting odometry stands in for real visual-inertial / LiDAR-inertial odometry (OpenVINS, FAST-LIO2).</li>
-      <li>RGB detections come from an emulator with a detector-like error model; a trained YOLO model is still needed (no GPU or labelled dataset was available).</li>
-      <li>Obstacle clearance: three courses came within 2–3 cm of the drone's radius without contact.</li>
-      <li>One victim missed (building 4) and one false positive (open field 2) out of 40 victims.</li>
-    </ul>
   </div>
 </section>
 
 </main>
 
 <footer>
-  <div class="wrap">
-    <p>Source, reports and build plan: <a href="https://github.com/ManGad-1708/Demo_Dronesoftware">github.com/ManGad-1708/Demo_Dronesoftware</a> ·
-      full reports in <code>results/</code> · regenerate this page's flight data with <code>python experiments/export_site_data.py</code>.</p>
+  <div class="wrap foot">
+    <div><span class="brand light"><span class="mark" aria-hidden="true"></span>SAR Autonomy</span>
+      <p>All results come from simulation (NumPy, MuJoCo, PX4 SITL + Gazebo). Victim detection uses a classical thermal detector and an RGB emulator; a trained detector and real flights are the next steps.</p></div>
+    <div class="links"><a href="https://github.com/ManGad-1708/Demo_Dronesoftware" target="_blank" rel="noopener">Source, reports and build plan ↗</a></div>
   </div>
 </footer>
 
 <div id="tip" class="tip" role="tooltip" hidden></div>
 <script src="data/flights.js"></script>
+<script src="data/trials.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

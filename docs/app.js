@@ -1,11 +1,13 @@
-/* SAR Autonomy showcase: charts, governor calculator, flight replay. No dependencies. */
+/* SAR Autonomy showcase. No dependencies. */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const fmt = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : "∞");
 const SVG = "http://www.w3.org/2000/svg";
 const G = 9.81;
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function el(tag, attrs = {}, parent) {
   const e = document.createElementNS(SVG, tag);
@@ -13,11 +15,13 @@ function el(tag, attrs = {}, parent) {
   if (parent) parent.appendChild(e);
   return e;
 }
-function h(tag, attrs = {}, html = "") {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (html) e.innerHTML = html;
-  return e;
+/** Segmented control: buttons with data-key; calls fn(key) on click. */
+function segment(host, items, fn, active = 0) {
+  host.innerHTML = items.map(([k, label], i) => `<button data-key="${k}" class="${i === active ? "on" : ""}">${label}</button>`).join("");
+  $$("button", host).forEach((b) => b.addEventListener("click", () => {
+    $$("button", host).forEach((x) => x.classList.toggle("on", x === b));
+    fn(b.dataset.key);
+  }));
 }
 
 /* ───────────── tooltip ───────────── */
@@ -33,114 +37,244 @@ function showTip(html, x, y) {
   tip.style.top = top + "px";
 }
 const hideTip = () => { tip.hidden = true; };
+const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 
-/* ───────────── scales ───────────── */
+/* ───────────── scales + frame ───────────── */
 function niceTicks(lo, hi, n = 5) {
-  const span = hi - lo || 1;
-  const step0 = span / n;
-  const mag = 10 ** Math.floor(Math.log10(step0));
+  const span = hi - lo || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0);
   const out = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
   return out;
 }
 const lin = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
-
-/** Axes frame shared by every chart. Returns {svg, x, y, W, H, m}. */
-function frame(host, { xmin, xmax, ymin, ymax, xlabel, ylabel, xticks, yticks }) {
+function frame(host, { xmin, xmax, ymin, ymax, xlabel, ylabel, xticks, yticks, m: mm }) {
   host.innerHTML = "";
   const W = host.clientWidth, H = host.clientHeight;
-  const m = { l: 46, r: 16, t: 10, b: 36 };
+  const m = { l: 40, r: 10, t: 8, b: xlabel ? 32 : 20, ...mm };
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" }, host);
   const x = lin(xmin, xmax, m.l, W - m.r), y = lin(ymin, ymax, H - m.b, m.t);
   const g = el("g", { class: "grid" }, svg);
-  for (const t of yticks || niceTicks(ymin, ymax)) {
+  for (const t of yticks || niceTicks(ymin, ymax, 4)) {
     el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t) }, g);
-    el("text", { x: m.l - 8, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t;
+    el("text", { x: m.l - 7, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t;
   }
-  for (const t of xticks || niceTicks(xmin, xmax, 6)) {
-    el("text", { x: x(t), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = t;
-  }
-  el("line", { x1: m.l, x2: W - m.r, y1: y(ymin), y2: y(ymin), class: "axis", stroke: css("--axis") }, svg);
-  if (xlabel) el("text", { x: (m.l + W - m.r) / 2, y: H - 4, "text-anchor": "middle" }, svg).textContent = xlabel;
-  if (ylabel) el("text", { x: 12, y: (m.t + H - m.b) / 2, transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})`, "text-anchor": "middle" }, svg).textContent = ylabel;
+  for (const t of xticks || niceTicks(xmin, xmax, 5)) el("text", { x: x(t), y: H - m.b + 15, "text-anchor": "middle" }, svg).textContent = t;
+  if (xlabel) el("text", { x: (m.l + W - m.r) / 2, y: H - 3, "text-anchor": "middle" }, svg).textContent = xlabel;
+  if (ylabel) el("text", { x: 10, y: (m.t + H - m.b) / 2, transform: `rotate(-90 10 ${(m.t + H - m.b) / 2})`, "text-anchor": "middle" }, svg).textContent = ylabel;
   return { svg, x, y, W, H, m };
 }
 const pathD = (pts) => pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
+const line = (svg, pts, col, extra = {}) => el("path", { d: pathD(pts), fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...extra }, svg);
+function hitArea(f, host, onMove, onLeave) {
+  const r = el("rect", { x: f.m.l, y: f.m.t, width: f.W - f.m.l - f.m.r, height: f.H - f.m.t - f.m.b, fill: "transparent" }, f.svg);
+  r.addEventListener("mousemove", (e) => { const b = host.getBoundingClientRect(); onMove((e.clientX - b.left - f.m.l) / (f.W - f.m.l - f.m.r), e); });
+  r.addEventListener("mouseleave", onLeave);
+  return r;
+}
 
-/* ───────────── component cards ───────────── */
-const CARDS = [
-  ["Discovery and mission gating", "discovery.py",
-   "Probes the flight controller and sensors, writes the Capability Manifest, picks the estimator, and allows or blocks indoor, outdoor, high-speed and night missions.",
-   "<b>Correct manifest</b> for both drones with no manual edits"],
-  ["Onboarding (system identification)", "onboarding.py · vehicle_model.py",
-   "An automatic ~90 s flight that measures hover thrust, latency, rate-loop lag and drag, then derives tilt and acceleration limits into the Vehicle Model.",
-   "Hover thrust <b>within 0.1 %</b>, latency within 8 ms, drag within 6 %"],
-  ["Position controller + L1 adaptive", "control.py · pilot.py · trajectory.py",
-   "Commands collective thrust and body rates. Every gain comes from the Vehicle Model; an L1 term estimates and cancels wind and payload forces.",
-   "Wind RMS error <b>0.40 m with L1</b> vs 0.51 m without"],
-  ["Runtime assurance (Simplex)", "assurance.py",
-   "Watches tracking error, tilt, NaNs and estimator health, and switches to a conservative hold-position controller when any bound is crossed.",
-   "Estimator fault injected → <b>hold, land, report</b>"],
-  ["Speed governor", "governor.py",
-   "Caps speed so the drone can always stop within what it currently sees, using live sensing range, latency and braking from the model.",
-   "v_max <b>5.8 → 2.8 → 1.5 m/s</b> in clear, 8 m and 5 m fog"],
-  ["Perception and mapping", "perception.py · mapping.py · sensors.py",
-   "Fuses depth or LiDAR frames (each with its capture-time pose) into an occupancy grid and distance field, and estimates the live sensing range from fog.",
-   "Maps <b>99 %+</b> of each test building"],
-  ["Planning and navigation", "planning.py · navigation.py",
-   "A* with clearance-preserving shortcuts, continuous re-checks and replanning, a tight-passage mode for doorways, and frontier exploration.",
-   "<b>20 / 20</b> unknown obstacle courses, zero collisions"],
-  ["Indoor/outdoor estimation", "estimation.py",
-   "Anchors drifting odometry to GNSS when it is good, freezes the correction indoors, and re-acquires with a slew limit so the estimate never jumps.",
-   "Largest estimate jump at the doorway: <b>6 cm</b>"],
-  ["Victim detection and tracking", "perception_sar.py",
-   "Classical thermal person detector, depth or ground-plane geolocation, and a tracker that confirms a victim only from several viewpoints.",
-   "Thermal <b>P 0.91 / R 0.99</b>, position error 0.17 m"],
-  ["Mission behaviour tree + monitors", "bt.py · sar_mission.py",
-   "Pre-flight fingerprint, transit, search, re-observe, confirm, report. Monitors for battery, datalink, faults, operator and time budget interrupt it.",
-   "<b>39 / 40</b> victims; all 4 injected events handled"],
-  ["Ground station", "gcs.py",
-   "Operator commands (pause, resume, go-to, return, land) over a link that can drop, a detections feed, and a self-contained HTML replay.",
-   "Pause / resume / go-to / RTL <b>all pass</b>"],
-  ["Flight backends", "sim/ · flight_interface*.py · px4_bridge.py · ros2_ws/",
-   "Two independent simulators (NumPy, MuJoCo with ray-cast sensors) behind one FlightInterface; a PX4 bridge with NED/FRD conversions.",
-   "Same code on both sims; <b>PX4 SITL hover passes</b>"],
+/* ───────────── hero count-up + reveal + nav highlight ───────────── */
+function countUp(e) {
+  const to = +e.dataset.count, dec = +(e.dataset.dec || 0), pre = e.dataset.prefix || "", suf = e.dataset.suffix || "";
+  const show = (v) => { e.textContent = pre + v.toFixed(dec) + suf; };
+  if (REDUCED || to === 0) return show(to);
+  const t0 = performance.now(), dur = 1100;
+  const step = (now) => { const k = Math.min(1, (now - t0) / dur); show(to * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const io = new IntersectionObserver((ents) => ents.forEach((en) => {
+  if (!en.isIntersecting) return;
+  en.target.classList.add("in");
+  if (en.target.dataset.count != null) countUp(en.target);
+  io.unobserve(en.target);
+}), { threshold: 0.15 });
+$$("[data-count]").forEach((e) => io.observe(e));
+$$("section:not(.hero) .head, section:not(.hero) .card, .mini-stats.wide, .steps").forEach((e) => { e.classList.add("reveal"); io.observe(e); });
+const navIO = new IntersectionObserver((ents) => ents.forEach((en) => {
+  if (en.isIntersecting) $$(".top nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + en.target.id));
+}), { rootMargin: "-45% 0px -50% 0px" });
+$$("main section[id]").forEach((s) => navIO.observe(s));
+
+/* ───────────── videos ───────────── */
+const VIDS = {
+  building: "Drone A searches a building room by room with depth + RGB, confirms all 4 people from more than one viewpoint, then flies home. 580 s at 8×.",
+  field: "Drone B sweeps a field at 30 m in gusty wind, confirms all 5 people on thermal, ignores hot vehicle decoys, returns home. 265 s at 8×.",
+  course: "Drone A crosses an unknown obstacle course with only a forward depth camera, mapping and replanning as it goes. Real time.",
+};
+$$("#vid-tabs button").forEach((b) => b.addEventListener("click", () => {
+  $$("#vid-tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  const v = $("#vid"), k = b.dataset.vid;
+  v.pause(); v.poster = `videos/${k}.jpg`; $("#vid-src").src = `videos/${k}.mp4`; v.load();
+  $("#vid-cap").textContent = VIDS[k];
+}));
+$("#vid-cap").textContent = VIDS.building;
+
+/* ───────────── pipeline stepper ───────────── */
+const T = window.TRIALS || {};
+const l1Gain = (eng) => { const l = T[eng] && T[eng].l1; return l ? Math.round((1 - l.l1_on.rms / l.l1_off.rms) * 100) : null; };
+const STEPS = [
+  ["Discover", "what's on board", "discovery.py",
+   "Probes the flight controller and the companion computer's buses, matches devices against a driver registry, and writes a Capability Manifest: estimator, obstacle sensor, cameras, and which missions this hardware may fly.",
+   "2 / 2", "correct manifests on every simulator, no manual edits"],
+  ["Onboard", "2-minute ID flight", "onboarding.py",
+   "An automatic flight: lift-off ramp, hover, roll and pitch doublets, a climb pulse, a level dash, then an envelope ramp at 30 / 60 / 80 % of the speed limit. Each fit runs while the drone keeps holding position.",
+   "≤ 0.1 %", "hover-thrust error against ground truth, both drones, PX4 included"],
+  ["Model", "gains from physics", "vehicle_model.py · control.py · assurance.py",
+   "Every controller gain, tilt and acceleration limit is derived from the measured model. An L1 adaptive term cancels wind and payload forces, and a Simplex runtime monitor falls back to a safe hold if tracking breaks down.",
+   (l1Gain("mujoco") != null ? "−" + l1Gain("mujoco") + " %" : "L1"), "tracking error in 4 m/s gusty wind with L1 on, and no safety trip (MuJoCo)"],
+  ["Govern", "speed it can stop from", "governor.py",
+   "Caps speed so the drone can always stop inside what it currently sees, using live sensing range, measured latency and braking acceleration. Fog shortens the range; the limit follows.",
+   "5.8 → 1.5", "m/s speed limit from clear air to 5 m visibility"],
+  ["Navigate", "map, plan, explore", "mapping.py · planning.py · navigation.py",
+   "Fuses depth or LiDAR into an occupancy grid and distance field, plans with A* plus clearance-keeping shortcuts, replans continuously, and explores frontiers indoors.",
+   "20 / 20", "unknown obstacle courses crossed, zero collisions"],
+  ["Search", "find, confirm, return", "perception_sar.py · sar_mission.py",
+   "Thermal and RGB detection with geolocation, multi-view confirmation, and a behaviour tree with battery, datalink, fault and operator monitors that bring the drone home.",
+   "39 / 40", "victims found across 9 mock scenarios"],
 ];
-$("#cards").append(...CARDS.map(([t, f, p, r]) => h("div", { class: "card" }, `<h4>${t}</h4><div class="file">${f}</div><p>${p}</p><div class="res">${r}</div>`)));
+let stepI = 0;
+$("#steps").innerHTML = STEPS.map(([t, s], i) => `<li><button data-i="${i}" class="${i ? "" : "on"}"><span class="n">0${i + 1}</span><span class="t">${t}</span><span class="s">${s}</span></button></li>`).join("");
+function showStep(i) {
+  stepI = i;
+  $$("#steps button").forEach((b) => b.classList.toggle("on", +b.dataset.i === i));
+  const [t, , file, text, v, l] = STEPS[i];
+  const d = $("#step-detail");
+  d.innerHTML = `<div><h3>${t}</h3><div class="file">${file}</div><p>${text}</p></div><div class="metric"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  d.classList.remove("fade-in"); void d.offsetWidth; d.classList.add("fade-in");
+}
+$$("#steps button").forEach((b) => b.addEventListener("click", () => showStep(+b.dataset.i)));
+$("#steps").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    const n = (stepI + (e.key === "ArrowRight" ? 1 : STEPS.length - 1)) % STEPS.length;
+    showStep(n); $$("#steps button")[n].focus();
+  }
+});
+showStep(0);
+
+/* ───────────── two-drone trial explorer ───────────── */
+const ENGINES = [["numpy", "NumPy sim"], ["mujoco", "MuJoCo"], ["px4", "PX4 SITL + Gazebo"]].filter(([k]) => T[k]);
+const DRONE_DESC = {
+  numpy: ["Small quad · 0.65 kg · depth camera", "Heavy hex · 4.2 kg · LiDAR + thermal"],
+  mujoco: ["Small quad · 0.65 kg · depth camera", "Heavy hex · 4.2 kg · LiDAR + thermal"],
+  px4: ["PX4 x500 · 2.06 kg · no GNSS, vision odometry", "Generated hexacopter · 4.2 kg · GNSS"],
+};
+const ENG_NOTE = {
+  numpy: "Python rigid-body simulator, the Phase-1 reference.",
+  mujoco: "An independent physics engine: contacts, motor lag, a different integrator.",
+  px4: "The real PX4 v1.17 autopilot in the loop over ROS 2 / uXRCE-DDS, Gazebo Harmonic physics, a fresh simulator for every flight. The two misses are narrow: drone B's 60 % envelope step tracked 0.59 m against a 0.5 m limit, so it capped itself at 1.5 m/s, then peaked 2 % above that cap.",
+};
+let eng = ENGINES.length ? ENGINES[ENGINES.length - 1][0] : null, drone = 0, mission = 0, tCur = null, tPlay = null;
+const pct = (a, b) => ((a / b - 1) * 100);
+function renderTrial() {
+  const E = T[eng], D = E.drones[drone];
+  const [uId, uTr] = D.u_hover, [wId, wTr] = D.tw;
+  $("#ident").innerHTML = `<div class="name">Drone ${"AB"[drone]}</div><div class="desc">${DRONE_DESC[eng][drone]}</div>` +
+    `<div class="row"><span class="k">Hover thrust, identified</span><span class="v">${uId.toFixed(4)}<small>truth ${uTr.toFixed(4)} · ${pct(uId, uTr) >= 0 ? "+" : ""}${pct(uId, uTr).toFixed(2)} %</small></span></div>` +
+    `<div class="row"><span class="k">Thrust-to-weight</span><span class="v">${wId.toFixed(2)}<small>truth ${wTr.toFixed(2)}</small></span></div>` +
+    `<div class="row"><span class="k">Speed limit it gave itself</span><span class="v">${D.v_max.toFixed(1)} m/s<small>${D.accepted ? "onboarding accepted" : "envelope capped"}</small></span></div>`;
+  $("#gates").innerHTML = (E.gates || []).map(([g, ok]) => `<li><span class="ic ${ok ? "" : "x"}">${ok ? "✓" : "✕"}</span><span>${g}</span></li>`).join("");
+  $("#eng-note").textContent = ENG_NOTE[eng];
+  segment($("#mission-tabs"), D.missions.map((m, i) => [i, m.name.replace(" (wind)", " · wind")]), (k) => { mission = +k; tCur = null; stopT(); drawTrialFlight(); }, mission);
+  drawTrialFlight();
+  drawRobust();
+}
+function drawTrialFlight() {
+  const M = T[eng].drones[drone].missions[mission];
+  const n = M.t.length;
+  const i = tCur == null ? n - 1 : tCur;
+  // path (equal aspect)
+  const host = $("#path-chart");
+  const xs = M.x.concat(M.xr), ys = M.y.concat(M.yr);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = host.clientWidth, H = host.clientHeight, pad = 18;
+  const s = Math.min((W - 2 * pad) / (x1 - x0 || 1), (H - 2 * pad) / (y1 - y0 || 1));
+  const ox = (W - s * (x1 - x0)) / 2, oy = (H - s * (y1 - y0)) / 2;
+  const X = (v) => ox + (v - x0) * s, Y = (v) => H - oy - (v - y0) * s;
+  host.innerHTML = "";
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${M.name}: top view of reference and flown path` }, host);
+  line(svg, M.xr.map((v, k) => [X(v), Y(M.yr[k])]), css("--axis"), { "stroke-dasharray": "5 4", "stroke-width": 1.5 });
+  line(svg, M.x.map((v, k) => [X(v), Y(M.y[k])]), css("--s1"), { opacity: 0.22 });
+  line(svg, M.x.slice(0, i + 1).map((v, k) => [X(v), Y(M.y[k])]), css("--s1"));
+  el("circle", { cx: X(M.x[i]), cy: Y(M.y[i]), r: 6, fill: css("--black"), stroke: "#fff", "stroke-width": 2 }, svg);
+  const sc = 10 ** Math.floor(Math.log10((x1 - x0) / 3)); const bar = [1, 2, 5, 10].map((k) => k * sc).filter((v) => v * s < W / 3).pop() || sc;
+  el("line", { x1: 10, x2: 10 + bar * s, y1: H - 8, y2: H - 8, stroke: css("--ink-3"), "stroke-width": 2 }, svg);
+  el("text", { x: 10, y: H - 13 }, svg).textContent = `${bar} m`;
+  // speed + error
+  const tmax = M.t[n - 1];
+  const ymax = Math.max(M.v_max, ...M.speed) * 1.15;
+  const f = frame($("#tspeed-chart"), { xmin: 0, xmax: tmax, ymin: 0, ymax, ylabel: "m/s" });
+  el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: f.y(M.v_max), y2: f.y(M.v_max), stroke: css("--s2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, f.svg);
+  el("text", { x: f.W - f.m.r, y: f.y(M.v_max) - 6, "text-anchor": "end", class: "lbl" }, f.svg).textContent = `limit ${M.v_max.toFixed(2)}`;
+  line(f.svg, M.t.map((t, k) => [f.x(t), f.y(M.speed[k])]), css("--s1"));
+  const emax = Math.max(0.5, ...M.err) * 1.1;
+  const fe = frame($("#terr-chart"), { xmin: 0, xmax: tmax, ymin: 0, ymax: emax, xlabel: "time (s)", ylabel: "error m", yticks: niceTicks(0, emax, 2) });
+  line(fe.svg, M.t.map((t, k) => [fe.x(t), fe.y(M.err[k])]), css("--s1"), { "stroke-width": 1.5 });
+  for (const ff of [f, fe]) {
+    el("line", { x1: ff.x(M.t[i]), x2: ff.x(M.t[i]), y1: ff.m.t, y2: ff.H - ff.m.b, stroke: css("--ink"), "stroke-width": 1, opacity: tCur == null ? 0 : 0.5 }, ff.svg);
+    hitArea(ff, ff.svg.parentNode, (q, e) => {
+      const k = Math.max(0, Math.min(n - 1, Math.round(q * (n - 1))));
+      tCur = k; stopT(); drawTrialFlight();
+      showTip(`<b>t = ${M.t[k].toFixed(1)} s</b>${row("ground speed", M.speed[k].toFixed(2) + " m/s")}${row("limit", M.v_max.toFixed(2) + " m/s")}${row("tracking error", M.err[k].toFixed(2) + " m")}`, e.clientX, e.clientY);
+    }, hideTip);
+  }
+  const sl = $("#t-scrub"); sl.max = n - 1; sl.value = i;
+  $("#t-time").textContent = `${M.t[i].toFixed(1)} s`;
+}
+$("#t-scrub").addEventListener("input", (e) => { stopT(); tCur = +e.target.value; drawTrialFlight(); });
+function stopT() { if (tPlay) { cancelAnimationFrame(tPlay); tPlay = null; } $("#t-play").textContent = "▶"; }
+$("#t-play").addEventListener("click", () => {
+  if (tPlay) return stopT();
+  const M = T[eng].drones[drone].missions[mission];
+  if (tCur == null || tCur >= M.t.length - 1) tCur = 0;
+  $("#t-play").textContent = "❚❚";
+  let last = performance.now();
+  const speed = Math.max(4, M.t[M.t.length - 1] / 20);       // whole flight in ~20 s
+  const step = (now) => {
+    const adv = ((now - last) / 1000) * speed / 0.1;
+    if (adv >= 1) { tCur = Math.min(M.t.length - 1, tCur + Math.floor(adv)); last = now; drawTrialFlight(); }
+    if (tCur >= M.t.length - 1) return stopT();
+    tPlay = requestAnimationFrame(step);
+  };
+  tPlay = requestAnimationFrame(step);
+});
+function drawRobust() {
+  const E = T[eng], fp = E.fingerprint, uStored = E.drones[1].u_hover[0];
+  $("#fp").innerHTML = `<div class="box"><span>stored</span><b>${uStored.toFixed(3)}</b></div><div class="arr">→</div>` +
+    `<div class="box hot"><span>measured</span><b>+${(fp.payload * 100).toFixed(1)}%</b></div><div class="arr">→</div>` +
+    `<div class="box"><span>updated</span><b>${fp.reid.toFixed(3)}</b></div>` +
+    `<p class="cap" style="grid-column:1/-1;margin:8px 0 0">Truth with the payload: ${fp.true.toFixed(3)}. Without it, the same check differs by ${(fp.same * 100).toFixed(1)} %.</p>`;
+  const on = E.l1.l1_on, off = E.l1.l1_off, mx = Math.max(on.rms, off.rms) * 1.15;
+  $("#l1-bars").innerHTML = [["L1 on", on, ""], ["L1 off", off, "k"]].map(([n, m, c]) =>
+    `<div class="bar-row"><span>${n}</span><div class="bar-track"><div class="bar-fill ${c}" style="width:0%" data-w="${(m.rms / mx) * 100}"></div></div><span class="v">${m.rms.toFixed(2)} m</span></div>`).join("") +
+    `<div class="bar-note">${Math.round((1 - on.rms / off.rms) * 100)} % lower with L1 · max error ${on.max_err.toFixed(2)} vs ${off.max_err.toFixed(2)} m${off.trips ? " · without L1 the safety monitor tripped" : ""}</div>`;
+  requestAnimationFrame(() => $$("#l1-bars .bar-fill").forEach((b) => { b.style.width = b.dataset.w + "%"; }));
+}
+if (eng) {
+  segment($("#eng-tabs"), ENGINES, (k) => { eng = k; tCur = null; stopT(); renderTrial(); }, ENGINES.length - 1);
+  segment($("#drone-tabs"), [[0, "Drone A"], [1, "Drone B"]], (k) => { drone = +k; mission = 0; tCur = null; stopT(); renderTrial(); });
+  renderTrial();
+}
 
 /* ───────────── latency scatter ───────────── */
 const LAT = {
   numpy: [["rand00 octo 0.90 kg",66,62],["rand01 hex 6.90 kg",44,42],["rand02 octo 0.98 kg",24,19],["rand03 octo 0.81 kg",29,25],["rand04 octo 1.85 kg",31,26],["rand05 octo 4.50 kg",21,18],["rand06 hex 1.12 kg",41,36],["rand07 octo 5.88 kg",74,68],["rand08 octo 7.70 kg",41,39],["rand09 hex 0.94 kg",79,75],["rand10 octo 0.75 kg",73,70],["rand11 quad 1.78 kg",28,23],["rand12 hex 6.82 kg",24,22],["rand13 octo 5.19 kg",18,15],["rand14 quad 1.18 kg",66,62],["rand15 octo 4.61 kg",40,37],["rand16 hex 1.45 kg",76,71],["rand17 octo 0.65 kg",59,55],["rand18 octo 3.43 kg",55,52],["rand19 hex 6.41 kg",54,50]],
   mujoco: [["rand00 octo 0.90 kg",70,62],["rand01 hex 6.90 kg",46,42],["rand02 octo 0.98 kg",26,19],["rand03 octo 0.81 kg",31,25],["rand04 octo 1.85 kg",32,26],["rand05 octo 4.50 kg",21,18],["rand06 hex 1.12 kg",42,36],["rand07 octo 5.88 kg",74,68]],
 };
-const LAT_SERIES = [["numpy", "NumPy simulator (20)", "--s1"], ["mujoco", "MuJoCo (8)", "--s2"]];
+$("#lat-legend").innerHTML = `<span><i class="dot g"></i>NumPy (20)</span><span><i class="dot k"></i>MuJoCo (8)</span>`;
 function drawLatency() {
   const host = $("#lat-chart");
-  const f = frame(host, { xmin: 10, xmax: 80, ymin: 10, ymax: 80, xlabel: "true latency (ms)", ylabel: "identified (ms)" });
-  el("line", { x1: f.x(10), y1: f.y(10), x2: f.x(80), y2: f.y(80), stroke: css("--axis"), "stroke-width": 1 }, f.svg);
-  el("text", { x: f.x(79), y: f.y(72) + 4, "text-anchor": "end" }, f.svg).textContent = "identified = true";
-  const surf = css("--surface");
-  for (const [key, name, col] of LAT_SERIES) {
+  const f = frame(host, { xmin: 10, xmax: 80, ymin: 10, ymax: 80, xlabel: "true latency (ms)", yticks: [20, 40, 60, 80], xticks: [20, 40, 60, 80] });
+  el("line", { x1: f.x(10), y1: f.y(10), x2: f.x(80), y2: f.y(80), stroke: css("--axis"), "stroke-dasharray": "4 4" }, f.svg);
+  for (const key of ["numpy", "mujoco"]) {
     for (const [n, id, tr] of LAT[key]) {
-      const c = el("circle", { cx: f.x(tr), cy: f.y(id), r: 5, fill: css(col), stroke: surf, "stroke-width": 2 }, f.svg);
-      const hit = el("circle", { cx: f.x(tr), cy: f.y(id), r: 11, fill: "transparent" }, f.svg);
-      hit.addEventListener("mousemove", (e) => { c.setAttribute("r", 7); showTip(`<b>${n}</b><br>${name}<div class="row"><span>identified</span><b>${id} ms</b></div><div class="row"><span>true</span><b>${tr} ms</b></div><div class="row"><span>error</span><b>+${id - tr} ms</b></div>`, e.clientX, e.clientY); });
-      hit.addEventListener("mouseleave", () => { c.setAttribute("r", 5); hideTip(); });
+      const style = key === "numpy" ? { fill: css("--s1"), stroke: "#fff", "stroke-width": 1.5 } : { fill: "#fff", stroke: css("--s2"), "stroke-width": 2 };
+      const c = el("circle", { cx: f.x(tr), cy: f.y(id), r: 4.5, ...style }, f.svg);
+      const hit = el("circle", { cx: f.x(tr), cy: f.y(id), r: 10, fill: "transparent" }, f.svg);
+      hit.addEventListener("mousemove", (e) => { c.setAttribute("r", 6.5); showTip(`<b>${n}</b>${row(key === "numpy" ? "NumPy" : "MuJoCo", "")}${row("identified", id + " ms")}${row("true", tr + " ms")}`, e.clientX, e.clientY); });
+      hit.addEventListener("mouseleave", () => { c.setAttribute("r", 4.5); hideTip(); });
     }
   }
 }
-$("#lat-legend").innerHTML = LAT_SERIES.map(([, n, c]) => `<span><i class="dot" style="background:var(${c})"></i>${n}</span>`).join("");
-$("#lat-table").innerHTML = "<thead><tr><th>Airframe</th><th>NumPy id / true (ms)</th><th>MuJoCo id / true (ms)</th></tr></thead><tbody>" +
-  LAT.numpy.map(([n, a, b], i) => `<tr><td>${n}</td><td>${a} / ${b}</td><td>${LAT.mujoco[i] ? LAT.mujoco[i][1] + " / " + LAT.mujoco[i][2] : "–"}</td></tr>`).join("") + "</tbody>";
-
-/* ───────────── L1 bars ───────────── */
-(function l1Bars() {
-  const rows = [["L1 on", 0.40, "max 0.80 m, no trips"], ["L1 off", 0.51, "max 1.13 m, tripped"]];
-  $("#l1-bars").innerHTML = rows.map(([n, v, s]) =>
-    `<div class="bar-row"><span>${n}</span><div class="bar-track" title="${s}"><div class="bar-fill" style="width:${(v / 0.6) * 100}%"></div></div><span class="v">${v.toFixed(2)} m</span></div>`).join("") +
-    `<div class="cap">RMS tracking error on the common course</div>`;
-})();
 
 /* ───────────── speed governor ───────────── */
 const PRESETS = {
@@ -149,12 +283,11 @@ const PRESETS = {
   D: { d: 5, lat: 100, plat: 50, tau: 100, tw: 2.0, tilt: 20, drag: 0.05, hs: false },
 };
 const SLIDERS = [
-  ["d", "Sensing range d_sense", 1.5, 30, 0.5, "m"],
+  ["d", "Sensing range", 1.5, 30, 0.5, "m"],
   ["lat", "Command latency", 10, 150, 1, "ms"],
-  ["plat", "Perception latency", 0, 200, 5, "ms"],
-  ["tau", "Rate-loop lag τ", 20, 150, 1, "ms"],
+  ["tau", "Rate-loop lag", 20, 150, 1, "ms"],
   ["tw", "Thrust-to-weight", 1.5, 5, 0.01, ""],
-  ["tilt", "Tilt limit (descriptor)", 15, 60, 1, "°"],
+  ["tilt", "Tilt limit", 15, 60, 1, "°"],
 ];
 let gov = { ...PRESETS.A };
 function governor(p, d = p.d) {
@@ -166,35 +299,33 @@ function governor(p, d = p.d) {
   const avail = d - 1.0;
   const vStop = avail <= 0 ? 0 : aBrake * (-tReact + Math.sqrt(tReact * tReact + (2 * avail) / aBrake));
   const vDrag = 0.8 * Math.sqrt((G * Math.tan(tilt)) / p.drag);
-  const hs = p.hs && p.tw >= 2;
-  const vMode = hs ? Infinity : 5;
+  const vMode = p.hs && p.tw >= 2 ? Infinity : 5;
   const terms = { "stopping distance": vStop, drag: vDrag, "mode cap": vMode };
   const bind = Object.keys(terms).reduce((a, b) => (terms[a] <= terms[b] ? a : b));
-  return { v: terms[bind], bind, terms, tReact, aBrake, tilt: (tilt * 180) / Math.PI, hs };
+  return { v: terms[bind], bind, terms, tReact, aBrake };
 }
 function buildSliders() {
   const host = $("#sliders");
   host.innerHTML = "";
-  for (const [k, label, lo, hi, st, unit] of SLIDERS) {
-    const w = h("div", { class: "slider" }, `<label for="s-${k}"><span>${label}</span><span id="v-${k}"></span></label><input type="range" id="s-${k}" min="${lo}" max="${hi}" step="${st}">`);
+  for (const [k, label, lo, hi, st] of SLIDERS) {
+    const w = document.createElement("div");
+    w.className = "slider";
+    w.innerHTML = `<label for="s-${k}"><span>${label}</span><span id="v-${k}"></span></label><input type="range" id="s-${k}" min="${lo}" max="${hi}" step="${st}">`;
     host.append(w);
     const inp = $("input", w);
     inp.value = gov[k];
     inp.addEventListener("input", () => { gov[k] = +inp.value; updateGov(); });
-    w.dataset.unit = unit;
   }
 }
 function updateGov() {
   for (const [k, , , , st, unit] of SLIDERS) $(`#v-${k}`).textContent = (+gov[k]).toFixed(st < 0.1 ? 2 : st < 1 ? 1 : 0) + (unit ? " " + unit : "");
-  const hsBox = $("#g-hs");
-  hsBox.disabled = gov.tw < 2;
-  hsBox.checked = gov.hs && gov.tw >= 2;
+  const hs = $("#g-hs"); hs.disabled = gov.tw < 2; hs.checked = gov.hs && gov.tw >= 2;
   const r = governor(gov);
   $("#g-v").textContent = r.v.toFixed(2) + " m/s";
   const t = r.terms;
-  const row = (name, v) => `<span class="${r.bind === name ? "bind" : ""}">${name}${r.bind === name ? " ◂ binding" : ""}</span><b>${fmt(v)} m/s</b>`;
-  $("#g-terms").innerHTML = row("stopping distance", t["stopping distance"]) + row("drag", t.drag) + row("mode cap", t["mode cap"]) +
-    `<span>reaction time</span><b>${(r.tReact * 1000).toFixed(0)} ms</b><span>braking accel</span><b>${r.aBrake.toFixed(2)} m/s²</b><span>max tilt used</span><b>${r.tilt.toFixed(1)}°</b>`;
+  const rw = (name, v) => `<span class="${r.bind === name ? "bind" : ""}">${name}${r.bind === name ? " ◂" : ""}</span><b>${fmt(v)} m/s</b>`;
+  $("#g-terms").innerHTML = rw("stopping distance", t["stopping distance"]) + rw("drag", t.drag) + rw("mode cap", t["mode cap"]) +
+    `<span>reaction time</span><b>${(r.tReact * 1000).toFixed(0)} ms</b><span>braking</span><b>${r.aBrake.toFixed(1)} m/s²</b>`;
   drawGovChart();
 }
 function drawGovChart() {
@@ -202,39 +333,30 @@ function drawGovChart() {
   const pts = [];
   for (let d = 1; d <= 30.001; d += 0.25) pts.push([d, governor(gov, d).v]);
   const ymax = Math.max(6, Math.ceil(Math.max(...pts.map((p) => p[1])) + 1));
-  const f = frame(host, { xmin: 0, xmax: 30, ymin: 0, ymax, xlabel: "sensing range d_sense (m)", ylabel: "v_max (m/s)" });
-  el("path", { d: pathD(pts.map(([a, b]) => [f.x(a), f.y(b)])), fill: "none", stroke: css("--s1"), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  const f = frame(host, { xmin: 0, xmax: 30, ymin: 0, ymax, xlabel: "sensing range (m)", ylabel: "m/s" });
+  const g300 = css("--g300");
+  el("path", { d: pathD([[f.x(1), f.y(0)], ...pts.map(([a, b]) => [f.x(a), f.y(b)]), [f.x(30), f.y(0)]]) + "Z", fill: g300, opacity: 0.12 }, f.svg);
+  line(f.svg, pts.map(([a, b]) => [f.x(a), f.y(b)]), g300);
   const cur = governor(gov);
-  el("circle", { cx: f.x(gov.d), cy: f.y(cur.v), r: 5, fill: css("--s1"), stroke: css("--surface"), "stroke-width": 2 }, f.svg);
-  el("text", { x: f.x(gov.d) + (gov.d > 22 ? -10 : 10), y: f.y(cur.v) + 18, class: "lbl", "text-anchor": gov.d > 22 ? "end" : "start" }, f.svg).textContent = `${cur.v.toFixed(2)} m/s at ${gov.d} m`;
-  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W - f.m.l - f.m.r, height: f.H - f.m.t - f.m.b, fill: "transparent" }, f.svg);
-  const cross = el("line", { y1: f.m.t, y2: f.H - f.m.b, stroke: css("--axis"), visibility: "hidden" }, f.svg);
-  hit.addEventListener("mousemove", (e) => {
-    const r = host.getBoundingClientRect();
-    const d = Math.max(1, Math.min(30, ((e.clientX - r.left - f.m.l) / (f.W - f.m.l - f.m.r)) * 30));
-    const g = governor(gov, d);
+  el("circle", { cx: f.x(gov.d), cy: f.y(cur.v), r: 6, fill: "#fff", stroke: g300, "stroke-width": 3 }, f.svg);
+  const cross = el("line", { y1: f.m.t, y2: f.H - f.m.b, stroke: "rgba(255,255,255,.35)", visibility: "hidden" }, f.svg);
+  hitArea(f, host, (q, e) => {
+    const d = Math.max(1, Math.min(30, q * 30)), g = governor(gov, d);
     cross.setAttribute("x1", f.x(d)); cross.setAttribute("x2", f.x(d)); cross.setAttribute("visibility", "visible");
-    showTip(`<b>d_sense ${d.toFixed(1)} m</b><div class="row"><span>v_max</span><b>${g.v.toFixed(2)} m/s</b></div><div class="row"><span>binding</span><b>${g.bind}</b></div>`, e.clientX, e.clientY);
-  });
-  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+    showTip(`<b>sensing ${d.toFixed(1)} m</b>${row("speed limit", g.v.toFixed(2) + " m/s")}${row("binding", g.bind)}`, e.clientX, e.clientY);
+  }, () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
 }
-document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-preset]").forEach((x) => x.classList.toggle("on", x === b));
-  gov = { ...PRESETS[b.dataset.preset] };
-  buildSliders(); updateGov();
+$$("#presets button").forEach((b) => b.addEventListener("click", () => {
+  $$("#presets button").forEach((x) => x.classList.toggle("on", x === b));
+  gov = { ...PRESETS[b.dataset.preset] }; buildSliders(); updateGov();
 }));
 $("#g-hs").addEventListener("change", (e) => { gov.hs = e.target.checked; updateGov(); });
 buildSliders();
 
-/* ───────────── obstacle-course flight ───────────── */
+/* ───────────── obstacle course in fog ───────────── */
 const F = window.FLIGHTS;
 let run = 0, cursor = null, playing = null;
-const RUN_NAMES = ["Clear air", "Fog: 8 m visibility", "Fog: 5 m visibility"];
-$("#fog-tabs").innerHTML = RUN_NAMES.map((n, i) => `<button class="chip${i ? "" : " on"}" data-run="${i}">${n}</button>`).join("");
-document.querySelectorAll("[data-run]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-run]").forEach((x) => x.classList.toggle("on", x === b));
-  run = +b.dataset.run; cursor = null; stopPlay(); drawFlight();
-}));
+segment($("#fog-tabs"), [[0, "Clear air"], [1, "Fog · 8 m"], [2, "Fog · 5 m"]], (k) => { run = +k; cursor = null; stopPlay(); drawFlight(); });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 function limitAt(R, t) {
   let lo = 0, hi = R.vlim.length - 1;
@@ -242,18 +364,13 @@ function limitAt(R, t) {
   return R.vlim[lo];
 }
 function drawMap() {
-  const R = F.runs[run], g = R.grid;
-  const cv = $("#map"), ctx = cv.getContext("2d");
-  // view: the course itself (obstacles + path) with a small margin, not the padded map grid
-  const pts = R.obstacles.flat().concat(R.path);
-  const pad = 1.5;
+  const R = F.runs[run], g = R.grid, cv = $("#map"), ctx = cv.getContext("2d");
+  const pts = R.obstacles.flat().concat(R.path), pad = 1.5;
   const vx0 = Math.min(...pts.map((p) => p[0])) - pad, vx1 = Math.max(...pts.map((p) => p[0])) + pad;
   const vy0 = Math.min(...pts.map((p) => p[1])) - pad, vy1 = Math.max(...pts.map((p) => p[1])) + pad;
   const W = cv.clientWidth, H = Math.round(W * (vy1 - vy0) / (vx1 - vx0)), dpr = devicePixelRatio || 1;
-  cv.style.height = H + "px";
-  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const s = W / (vx1 - vx0);
-  const X = (x) => (x - vx0) * s, Y = (y) => H - (y - vy0) * s;
+  cv.style.height = H + "px"; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const s = W / (vx1 - vx0), X = (x) => (x - vx0) * s, Y = (y) => H - (y - vy0) * s;
   ctx.fillStyle = css("--map-unknown"); ctx.fillRect(0, 0, W, H);
   const free = css("--map-free"), occ = css("--map-occ"), cw = g.res * s + 0.6;
   for (let i = 0; i < g.nx; i++) for (let j = 0; j < g.ny; j++) {
@@ -262,81 +379,64 @@ function drawMap() {
     ctx.fillStyle = c === 2 ? occ : free;
     ctx.fillRect(X(g.x0 + i * g.res), Y(g.y0 + (j + 1) * g.res), cw, cw);
   }
-  ctx.strokeStyle = css("--map-true"); ctx.lineWidth = 1.5;
-  for (const poly of R.obstacles) {
-    ctx.beginPath(); poly.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); ctx.stroke();
-  }
-  const n = cursor == null ? R.path.length - 1 : cursor;
-  const s1 = css("--s1");
-  ctx.lineCap = ctx.lineJoin = "round";
-  ctx.strokeStyle = s1; ctx.globalAlpha = 0.25; ctx.lineWidth = 2;
-  ctx.beginPath(); R.path.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
-  ctx.globalAlpha = 1; ctx.lineWidth = 2.5;
-  ctx.beginPath(); R.path.slice(0, n + 1).forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
-  const ink = css("--ink"), surf = css("--surface");
+  ctx.strokeStyle = css("--black"); ctx.lineWidth = 1.4;
+  for (const poly of R.obstacles) { ctx.beginPath(); poly.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); ctx.stroke(); }
+  const n = cursor == null ? R.path.length - 1 : cursor, s1 = css("--s1");
+  ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = s1;
+  ctx.globalAlpha = 0.25; ctx.lineWidth = 2.5; ctx.beginPath(); R.path.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
+  ctx.globalAlpha = 1; ctx.lineWidth = 3; ctx.beginPath(); R.path.slice(0, n + 1).forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
+  ctx.font = "600 12px system-ui";
   for (const [p, label] of [[R.start, "start"], [R.goal, "goal"]]) {
-    ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 5, 0, 7); ctx.fill();
-    ctx.font = "12px system-ui"; ctx.fillText(label, X(p[0]) - 12, Y(p[1]) - 10);
+    ctx.fillStyle = css("--black"); ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 5, 0, 7); ctx.fill(); ctx.fillText(label, X(p[0]) - 14, Y(p[1]) - 10);
   }
   const [dx, dy] = R.path[n];
-  ctx.fillStyle = s1; ctx.strokeStyle = surf; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(X(dx), Y(dy), 6, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = css("--black"); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(X(dx), Y(dy), 7, 0, 7); ctx.fill(); ctx.stroke();
 }
 function drawSpeed() {
   const R = F.runs[run], host = $("#speed-chart");
-  const tmax = R.t[R.t.length - 1];
-  const xmax = Math.ceil(tmax / 5) * 5;
+  const xmax = Math.ceil(R.t[R.t.length - 1] / 5) * 5;
   const f = frame(host, { xmin: 0, xmax, ymin: 0, ymax: 7, xlabel: "time (s)", ylabel: "m/s" });
-  const lim = R.vlim.map(([t, v]) => [f.x(t), f.y(v)]);
-  const sp = R.t.map((t, i) => [f.x(t), f.y(R.speed[i])]);
-  const line = (pts, col) => el("path", { d: pathD(pts), fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
-  line(lim, css("--s2")); line(sp, css("--s1"));
-  const last = R.vlim[R.vlim.length - 1];
-  el("text", { x: f.x(last[0]) - 4, y: f.y(last[1]) - 8, class: "lbl", "text-anchor": "end" }, f.svg).textContent = `limit ${last[1].toFixed(1)}`;
-  const cross = el("line", { y1: f.m.t, y2: f.H - f.m.b, stroke: css("--axis"), visibility: "hidden" }, f.svg);
-  const dot = el("circle", { r: 5, fill: css("--s1"), stroke: css("--surface"), "stroke-width": 2, visibility: "hidden" }, f.svg);
+  line(f.svg, R.vlim.map(([t, v]) => [f.x(t), f.y(v)]), css("--s2"), { "stroke-dasharray": "6 4", "stroke-width": 1.6 });
+  line(f.svg, R.t.map((t, i) => [f.x(t), f.y(R.speed[i])]), css("--s1"));
+  const cross = el("line", { y1: f.m.t, y2: f.H - f.m.b, stroke: css("--ink"), opacity: 0.5, visibility: "hidden" }, f.svg);
+  const dot = el("circle", { r: 5, fill: css("--black"), stroke: "#fff", "stroke-width": 2, visibility: "hidden" }, f.svg);
   const place = (i) => {
     cross.setAttribute("x1", f.x(R.t[i])); cross.setAttribute("x2", f.x(R.t[i])); cross.setAttribute("visibility", "visible");
     dot.setAttribute("cx", f.x(R.t[i])); dot.setAttribute("cy", f.y(R.speed[i])); dot.setAttribute("visibility", "visible");
   };
   if (cursor != null) place(cursor);
-  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.W - f.m.l - f.m.r, height: f.H - f.m.t - f.m.b, fill: "transparent" }, f.svg);
-  hit.addEventListener("mousemove", (e) => {
-    const r = host.getBoundingClientRect();
-    const t = ((e.clientX - r.left - f.m.l) / (f.W - f.m.l - f.m.r)) * xmax;
-    const i = Math.max(0, Math.min(R.t.length - 1, Math.round(t / 0.1)));
+  hitArea(f, host, (q, e) => {
+    const i = Math.max(0, Math.min(R.t.length - 1, Math.round((q * xmax) / 0.1)));
     place(i);
     const L = limitAt(R, R.t[i]);
-    showTip(`<b>t = ${R.t[i].toFixed(1)} s</b><div class="row"><span><i class="ln" style="background:var(--s1)"></i>ground speed</span><b>${R.speed[i].toFixed(2)} m/s</b></div><div class="row"><span><i class="ln" style="background:var(--s2)"></i>limit</span><b>${L[1].toFixed(2)} m/s</b></div><div class="row"><span>sensing range</span><b>${L[2] == null ? "–" : L[2].toFixed(2) + " m"}</b></div>`, e.clientX, e.clientY);
-  });
-  hit.addEventListener("mouseleave", () => { hideTip(); if (cursor == null) { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); } else place(cursor); });
+    showTip(`<b>t = ${R.t[i].toFixed(1)} s</b>${row("ground speed", R.speed[i].toFixed(2) + " m/s")}${row("limit", L[1].toFixed(2) + " m/s")}${row("sensing range", L[2] == null ? "–" : L[2].toFixed(1) + " m")}`, e.clientX, e.clientY);
+  }, () => { hideTip(); if (cursor == null) { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); } else place(cursor); });
 }
 function drawFlight() {
   const R = F.runs[run];
   const vl = R.vlim.filter((v) => v[0] > 3).map((v) => v[1]);
   const ds = R.vlim.filter((v) => v[0] > 3 && v[2] != null).map((v) => v[2]);
   $("#fog-stats").innerHTML = [
-    ["Result", R.result === "arrived" ? "arrived" : R.result, `${R.collisions} collisions`],
-    ["Flight time", R.t[R.t.length - 1].toFixed(1) + " s", `${R.replans} replans`],
-    ["Peak speed", Math.max(...R.speed).toFixed(2) + " m/s", "truth"],
-    ["Median limit", median(vl).toFixed(2) + " m/s", `sensing ${median(ds).toFixed(1)} m`],
-  ].map(([l, v, s]) => `<div><div class="tile-l">${l}</div><div class="tile-v">${v}</div><div class="tile-s">${s}</div></div>`).join("");
-  const sc = $("#scrub");
-  sc.max = R.path.length - 1;
-  sc.value = cursor == null ? sc.max : cursor;
+    [R.result === "arrived" ? "Arrived" : R.result, `${R.collisions} collisions`],
+    [R.t[R.t.length - 1].toFixed(0) + " s", `${R.replans} replans`],
+    [median(ds).toFixed(1) + " m", "median sensing range"],
+    [median(vl).toFixed(1) + " m/s", "median speed limit"],
+  ].map(([v, l]) => `<div><div class="stat-v">${v}</div><div class="stat-l">${l}</div></div>`).join("");
+  const sc = $("#scrub"); sc.max = R.path.length - 1; sc.value = cursor == null ? sc.max : cursor;
   $("#scrub-t").textContent = `${R.t[+sc.value].toFixed(1)} s`;
   drawMap(); drawSpeed();
 }
 $("#scrub").addEventListener("input", (e) => { stopPlay(); cursor = +e.target.value; drawFlight(); });
-function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; } $("#play").textContent = "▶ Play"; }
+function stopPlay() { if (playing) { cancelAnimationFrame(playing); playing = null; } $("#play").textContent = "▶"; }
 $("#play").addEventListener("click", () => {
   if (playing) return stopPlay();
   const R = F.runs[run];
   if (cursor == null || cursor >= R.path.length - 1) cursor = 0;
-  $("#play").textContent = "❚❚ Pause";
+  $("#play").textContent = "❚❚";
   let last = performance.now();
   const step = (now) => {
-    const adv = ((now - last) / 1000) * 4 / 0.1;           // 4x real time, 10 Hz samples
+    const adv = ((now - last) / 1000) * 4 / 0.1;
     if (adv >= 1) { cursor = Math.min(R.path.length - 1, cursor + Math.floor(adv)); last = now; drawFlight(); }
     if (cursor >= R.path.length - 1) return stopPlay();
     playing = requestAnimationFrame(step);
@@ -344,144 +444,25 @@ $("#play").addEventListener("click", () => {
   playing = requestAnimationFrame(step);
 });
 
-/* ───────────── clearance columns ───────────── */
-const CLR = [0.42,0.48,0.46,0.33,0.53,0.56,0.57,0.21,0.22,0.48,0.21,0.41,0.36,0.41,0.29,0.36,0.42,0.43,0.34,0.53];
-function drawClearance() {
-  const host = $("#clr-chart");
-  const f = frame(host, { xmin: -0.5, xmax: 19.5, ymin: 0, ymax: 0.6, xlabel: "course", ylabel: "clearance (m)", xticks: [0, 5, 10, 15, 19], yticks: [0, 0.2, 0.4, 0.6] });
-  const bw = Math.min(24, (f.x(1) - f.x(0)) - 4);
-  CLR.forEach((v, i) => {
-    const x0 = f.x(i) - bw / 2, y0 = f.y(v), y1 = f.y(0), r = Math.min(4, bw / 2);
-    const d = `M${x0},${y1} V${y0 + r} Q${x0},${y0} ${x0 + r},${y0} H${x0 + bw - r} Q${x0 + bw},${y0} ${x0 + bw},${y0 + r} V${y1} Z`;
-    const p = el("path", { d, fill: css("--s1") }, f.svg);
-    const hit = el("rect", { x: f.x(i) - (f.x(1) - f.x(0)) / 2, y: f.m.t, width: f.x(1) - f.x(0), height: f.H - f.m.t - f.m.b, fill: "transparent" }, f.svg);
-    hit.addEventListener("mousemove", (e) => { p.setAttribute("opacity", 0.75); showTip(`<b>Course ${i}</b><div class="row"><span>closest approach</span><b>${v.toFixed(2)} m</b></div><div class="row"><span>margin beyond radius</span><b>${((v - 0.19) * 100).toFixed(0)} cm</b></div>`, e.clientX, e.clientY); });
-    hit.addEventListener("mouseleave", () => { p.setAttribute("opacity", 1); hideTip(); });
-  });
-  el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: f.y(0.19), y2: f.y(0.19), stroke: css("--ink"), "stroke-width": 1.2 }, f.svg);
-}
-
-/* ───────────── SAR tables, injections ───────────── */
-const SAR = [
-  ["Building 0", "A", "4/4", 0, 0.17, 567], ["Building 1", "A", "4/4", 0, 0.22, 478], ["Building 2", "A", "4/4", 0, 0.17, 514],
-  ["Building 3", "A", "4/4", 0, 0.11, 624], ["Building 4", "A", "3/4", 0, 0.34, 500],
-  ["Open field 0", "B", "5/5", 0, 0.06, 253], ["Open field 1", "B", "5/5", 0, 0.41, 253], ["Open field 2", "B", "5/5", 1, 0.03, 267], ["Open field 3", "B", "5/5", 0, 0.05, 253],
-];
-$("#sar-table").innerHTML = "<thead><tr><th>Scenario</th><th>Drone</th><th>Found</th><th>False pos.</th><th>Error (m)</th><th>Time (s)</th></tr></thead><tbody>" +
-  SAR.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4].toFixed(2)}</td><td>${r[5]}</td></tr>`).join("") + "</tbody>";
-
-const INJ = {
-  "Low battery": [[0, "Fingerprint: u_hover 0.530 vs stored 0.528 (0.3 %), ok"], [12.24, "Takeoff (outdoor search)"], [60.07, "Victim 0 at (51.2, 10.2), conf 0.84"], [106.27, "Victim 1 at (24.4, 24.5), conf 0.85"], [134.46, "Battery 34 %: returning home (needs 19.0 Wh + reserve)"], [136.03, "Victim 2 at (74.4, 45.5), conf 0.81 (seen on the way)"], [217.42, "Landed 0.1 m from home, 27 % left"]],
-  "Datalink loss": [[12.22, "Takeoff (outdoor search)"], [50.0, "Datalink lost: continuing autonomously, storing detections"], [69.41, "Victim 1 at (95.9, 10.4), conf 0.88"], [89.7, "Candidate 2 not seen again: rejected"], [108.05, "Victim 0 at (90.2, 7.1), conf 0.74"], [110.01, "No datalink for 60 s: returning to regain it"], [138.0, "Home reached without datalink: loitering"], [150.01, "Datalink restored"], [150.5, "Resuming search"], [324.88, "Coverage complete: 5/5 found, returning home"], [402.52, "Landed 0.3 m from home"]],
-  "Estimator fault": [[12.21, "Takeoff (outdoor search)"], [59.44, "Victim 0 at (48.1, 5.9), conf 0.84"], [70.01, "Runtime assurance: estimator unhealthy"], [70.01, "Holding, then landing; last state reported (90.7, 0.0, 30.0)"]],
-  "Operator": [[12.3, "Takeoff (outdoor search)"], [45.0, "Operator: pause"], [45.71, "Paused: holding position"], [55.0, "Operator: resume"], [70.0, "Operator: go to (60, 30)"], [81.97, "Victim 0 at (64.2, 27.1), conf 0.80"], [85.64, "Go-to (60, 30): arrived"], [120.01, "Operator: return to launch"], [201.98, "Landed 0.5 m from home"]],
-};
-const kindOf = (t) => /^Victim/.test(t) ? "victim" : /^Operator/.test(t) ? "op" : /lost|fault|unhealthy|Battery 3|No datalink|rejected/i.test(t) ? "alert" : "";
-$("#inj-tabs").innerHTML = Object.keys(INJ).map((k, i) => `<button class="chip${i ? "" : " on"}" data-inj="${k}">${k} · PASS</button>`).join("");
-function showInj(k) {
-  $("#inj-log").innerHTML = INJ[k].map(([t, x]) => `<li><span class="t">${t.toFixed(1)} s</span><i class="k ${kindOf(x)}"></i><span>${x}</span></li>`).join("");
-}
-document.querySelectorAll("[data-inj]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-inj]").forEach((x) => x.classList.toggle("on", x === b)); showInj(b.dataset.inj);
-}));
-showInj("Low battery");
-
-document.querySelectorAll("#replay-tabs [data-src]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("#replay-tabs [data-src]").forEach((x) => x.classList.toggle("on", x === b));
+/* ───────────── SAR: replay + injected events ───────────── */
+$$("#replay-tabs button").forEach((b) => b.addEventListener("click", () => {
+  $$("#replay-tabs button").forEach((x) => x.classList.toggle("on", x === b));
   $("#replay").src = b.dataset.src; $("#replay-open").href = b.dataset.src;
 }));
-
-/* ───────────── gallery ───────────── */
-const GAL = [
-  ["mission_mujoco_0_0.png", "Drone A · common course", "Drone A on the common 20 × 8 m rectangle: peak 5.61 m/s against a 5.81 m/s limit, max tracking error 0.20 m."],
-  ["mission_mujoco_0_1.png", "Drone A · corridor sweep", "Drone A sweeping indoor corridors (half-width 1.0 m): largest deviation from the corridor centre 0.12 m."],
-  ["mission_mujoco_1_0.png", "Drone B · common course", "Drone B on the same rectangle: capped at 5.0 m/s because high-speed mode is gated off (thrust-to-weight 1.89 < 2)."],
-  ["mission_mujoco_1_1.png", "Drone B · lawnmower in wind", "Drone B flying a 120 × 60 m lawnmower at 30 m in 4 m/s wind with gusts; track spacing 22.4 m from the thermal camera's swath."],
-];
-$("#gal-tabs").innerHTML = GAL.map(([, n], i) => `<button class="chip${i ? "" : " on"}" data-gal="${i}">${n}</button>`).join("");
-function showGal(i) { const [f, n, c] = GAL[i]; $("#gal-img").src = "assets/" + f; $("#gal-img").alt = n + ": path, speed against limit, tracking error"; $("#gal-cap").textContent = c; }
-document.querySelectorAll("[data-gal]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-gal]").forEach((x) => x.classList.toggle("on", x === b)); showGal(+b.dataset.gal);
-}));
-showGal(0);
-
-/* ───────────── videos ───────────── */
-const VIDS = {
-  building: "Drone A searches building 0 room by room with its depth and RGB cameras, confirms all 4 people, each seen from more than one viewpoint, then retraces its way out and lands at home. 580 s of flight at 8×.",
-  field: "Drone B flies a lawnmower pattern at 30 m in 3 m/s wind with gusts, confirms all 5 people with its thermal camera, ignores the hot vehicle decoys (red), and returns home. 265 s at 8×.",
-  course: "Drone A crosses an unknown obstacle course with only its forward depth camera: it maps as it flies, replans around new obstacles, and stays within the speed it can stop in. Real time.",
+const INJ = {
+  "Low battery": [[12.24, "Takeoff (outdoor search)"], [60.07, "Victim 0 confirmed at (51.2, 10.2)"], [106.27, "Victim 1 confirmed at (24.4, 24.5)"], [134.46, "Battery 34 %: returning home (needs 19.0 Wh + reserve)"], [136.03, "Victim 2 confirmed on the way home"], [217.42, "Landed 0.1 m from home, 27 % left"]],
+  "Link loss": [[12.22, "Takeoff (outdoor search)"], [50.0, "Datalink lost: continuing autonomously, storing detections"], [69.41, "Victim 1 confirmed at (95.9, 10.4)"], [89.7, "Candidate 2 not seen again: rejected"], [110.01, "No datalink for 60 s: returning to regain it"], [150.01, "Datalink restored, resuming search"], [324.88, "Coverage complete: 5 / 5 found"], [402.52, "Landed 0.3 m from home"]],
+  "Estimator fault": [[12.21, "Takeoff (outdoor search)"], [59.44, "Victim 0 confirmed at (48.1, 5.9)"], [70.01, "Runtime assurance: estimator unhealthy"], [70.01, "Holding, then landing; last state reported"]],
+  "Operator": [[12.3, "Takeoff (outdoor search)"], [45.0, "Operator: pause → holding position"], [55.0, "Operator: resume"], [70.0, "Operator: go to (60, 30)"], [81.97, "Victim 0 confirmed at (64.2, 27.1)"], [120.01, "Operator: return to launch"], [201.98, "Landed 0.5 m from home"]],
 };
-function showVid(k) {
-  const v = $("#vid");
-  v.pause();
-  v.poster = `videos/${k}.jpg`;
-  $("#vid-src").src = `videos/${k}.mp4`;
-  v.load();
-  $("#vid-cap").textContent = VIDS[k];
+const kindOf = (t) => /^Victim/.test(t) ? "victim" : /^Operator/.test(t) ? "op" : /lost|fault|unhealthy|Battery|No datalink|rejected/i.test(t) ? "alert" : "";
+segment($("#inj-tabs"), Object.keys(INJ).map((k) => [k, k]), (k) => showInj(k));
+function showInj(k) {
+  $("#inj-log").innerHTML = INJ[k].map(([t, x], i) => `<li style="animation-delay:${REDUCED ? 0 : i * 70}ms"><span class="t">${t.toFixed(0)} s</span><i class="k ${kindOf(x)}"></i><span>${x}</span></li>`).join("");
 }
-document.querySelectorAll("[data-vid]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-vid]").forEach((x) => x.classList.toggle("on", x === b)); showVid(b.dataset.vid);
-}));
-$("#vid-cap").textContent = VIDS.building;
+showInj("Low battery");
 
-/* ───────────── task status ───────────── */
-const ST = { done: ["b-done", "Done"], sub: ["b-sub", "Done with a substitute"], written: ["b-written", "Written, not run"], not: ["b-not", "Not done"] };
-const TASKS = [
-  ["Phase 1: adaptation core (NumPy simulator)"],
-  ["1.1", "Vehicle Model dataclass, defaults, YAML", "done", "round-trip test"],
-  ["1.2", "Speed governor", "done", "reference values within 0.1 m/s"],
-  ["1.3", "Controller + L1 + attitude mode", "done", "hover test passes (vertical gain changed, see §3.4)"],
-  ["1.4", "Runtime assurance", "done", "NaN / large-error trips, fallback holds"],
-  ["1.5", "Onboarding system ID + fingerprint", "done", "second-order fit instead of first-order (less latency bias)"],
-  ["1.6", "Trapezoidal trajectories", "done", "never exceeds limits"],
-  ["1.7", "Mission runner + generators", "done", "both drones"],
-  ["1.8", "Two-drone trial (Phase-1 gate)", "done", "all 5 criteria pass"],
-  ["1.9", "Random airframes", "done", "20/20 (target ≥ 90 %)"],
-  ["1.10", "Test suite", "done", "74 tests pass"],
-  ["Phase 2: second simulator, ROS 2 + PX4"],
-  ["2.1", "Dev setup script (ROS 2 Jazzy, PX4, Gazebo)", "done", "run in WSL 2 Ubuntu 24.04; PX4 v1.17.0 (v1.15 lacks 24.04 support)"],
-  ["2.2", "sar_interfaces messages", "done", "built with colcon"],
-  ["2.3", "PX4 flight interface (px4_msgs)", "done", "PX4 SITL x500: arm, climb 2 m, hover within 4 cm, land, disarm"],
-  ["2.4", "ENU/FLU ↔ NED/FRD frames", "done", "round-trip tests"],
-  ["2.5", "ROS 2 node + launch file", "written", "built; not yet run on PX4"],
-  ["2.6", "Two airframes in a second simulator", "sub", "MuJoCo instead of Gazebo"],
-  ["2.7", "Two-drone trial in the second simulator", "sub", "MuJoCo: all 5 criteria pass"],
-  ["2.8", "Random airframes in the second simulator", "sub", "MuJoCo: 8/8"],
-  ["2.9", "ArduPilot backend (optional)", "not", "optional"],
-  ["Phase 3: perception, estimation, mapping, planning"],
-  ["3.1", "Sensor models", "sub", "ray-cast depth / LiDAR / thermal / GNSS in MuJoCo"],
-  ["3.2", "VIO / LIO estimation", "sub", "simulated drifting odometry instead of OpenVINS / FAST-LIO2"],
-  ["3.3", "Indoor/outdoor GNSS handover", "done", "6 cm largest jump"],
-  ["3.4", "Local map + coverage grid", "sub", "2-D occupancy + ESDF on CPU (nvblox needs an NVIDIA GPU)"],
-  ["3.5", "Live d_sense + online governor", "done", "v_max drops in fog"],
-  ["3.6", "Local planner, 20 courses, zero collisions", "sub", "A* + shortcuts + replanning instead of an EGO-Planner port"],
-  ["3.7", "Frontier exploration", "done", "99 %+ of each building"],
-  ["Phase 4: search-and-rescue mission layer"],
-  ["4.1", "Trained YOLO detector", "sub", "no GPU / dataset: classical thermal detector + RGB emulator"],
-  ["4.2", "Tracking + geolocation", "done", "mean error 0.17 m"],
-  ["4.3", "Mission behaviour tree", "done", "Python behaviour tree"],
-  ["4.4", "Battery / link / fault / operator monitors", "done", "all 4 injections pass"],
-  ["4.5", "Ground station", "done", "Python API + HTML replay"],
-  ["4.6", "Mock SAR scenarios", "sub", "MuJoCo instead of Gazebo: 39/40 found, 0 collisions"],
-  ["Phases 5–6"],
-  ["5", "Learned adaptation (optional)", "not", "needs GPU training"],
-  ["6", "Real hardware", "not", "needs airframes, Pixhawk, Jetson, safety pilot"],
-];
-$("#status-legend").innerHTML = Object.values(ST).map(([c, n]) => `<span class="badge ${c}"><i></i>${n}</span>`).join("");
-$("#status-table").innerHTML = "<thead><tr><th>Task</th><th>What</th><th>Status</th><th>Evidence / note</th></tr></thead><tbody>" +
-  TASKS.map((r) => r.length === 1 ? `<tr class="phase-row"><td colspan="4">${r[0]}</td></tr>` :
-    `<tr><td>${r[0]}</td><td>${r[1]}</td><td><span class="badge ${ST[r[2]][0]}"><i></i>${ST[r[2]][1]}</span></td><td>${r[3]}</td></tr>`).join("") + "</tbody>";
-
-/* ───────────── theme + redraw ───────────── */
-function drawAll() { drawLatency(); updateGov(); drawFlight(); drawClearance(); }
-$("#theme").addEventListener("click", () => {
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
-  const next = cur === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  try { localStorage.setItem("theme", next); } catch (e) {}
-  drawAll();
-});
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+/* ───────────── redraw on resize ───────────── */
+function drawAll() { drawLatency(); updateGov(); drawFlight(); if (eng) drawTrialFlight(); }
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawAll, 120); });
 drawAll();

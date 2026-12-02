@@ -1,7 +1,7 @@
 """PX4 backend of ``sar_autonomy.FlightInterface`` over uXRCE-DDS (BUILD_PLAN 2.3).
 
 All message contents come from ``sar_autonomy.px4_bridge`` (unit-tested without ROS);
-this file only moves them between ROS topics and the core. Tested against PX4 v1.17 SITL
+this file only moves them between ROS topics and the core. ``wait_next_cycle`` paces the loop on odometry time. Tested against PX4 v1.17 SITL
 (Gazebo Harmonic x500) on ROS 2 Jazzy.
 
 Topics (default namespace):
@@ -48,13 +48,14 @@ def _fill(msg, fields: dict):
 
 class Px4DdsFlightInterface(FlightInterface):
     companion_dt = 0.01
+    realtime = True               # PX4 keeps flying (and times out offboard) while Python computes
 
     def __init__(self, node: Node, params_source=None, devices: list[dict] | None = None):
         self.node = node
         self._odom: VehicleOdometry | None = None
         self._acc_ned = np.zeros(3)
         self._status: VehicleStatus | None = None
-        self._params_source = params_source or (lambda: {})
+        self._params_source = params_source or (dict)
         self._devices = devices or []
         self._last = (0.0, np.zeros(3))
         self.pub_mode = node.create_publisher(
@@ -68,7 +69,7 @@ class Px4DdsFlightInterface(FlightInterface):
                                  self._on_status, PX4_QOS)
         node.create_subscription(SensorCombined, topic("/fmu/out/sensor_combined", SensorCombined),
                                  self._on_imu, PX4_QOS)
-        self._t_next = time.monotonic()
+        self._cycle_t: float | None = None      # vehicle time (s) of the last cycle's odometry
 
     # --- callbacks ---------------------------------------------------------------
     def _on_odom(self, m):
@@ -93,19 +94,46 @@ class Px4DdsFlightInterface(FlightInterface):
     def enumerate_devices(self) -> list[dict]:
         return list(self._devices)          # filled by a USB/Ethernet probe on the companion
 
-    def arm(self) -> None:
-        t = self._now()
+    def arm(self, timeout: float = 10.0) -> bool:
+        """Stream idle setpoints, request offboard + arm, and repeat until vehicle_status confirms
+        both (PX4 rejects offboard without a prior setpoint stream and arming before its checks pass)."""
         for _ in range(20):                 # PX4 needs a setpoint stream before offboard is accepted
             self.send_ctbr(0.0, np.zeros(3))
             rclpy.spin_once(self.node, timeout_sec=0.02)
-        self.pub_cmd.publish(_fill(VehicleCommand(), bridge.offboard_mode_command(t)))
-        self.pub_cmd.publish(_fill(VehicleCommand(), bridge.arm_command(t, True)))
+        t_end = time.monotonic() + timeout
+        t_cmd = 0.0
+        while time.monotonic() < t_end:
+            self.send_ctbr(0.0, np.zeros(3))
+            if time.monotonic() >= t_cmd:
+                t = self._now()
+                self.pub_cmd.publish(_fill(VehicleCommand(), bridge.offboard_mode_command(t)))
+                self.pub_cmd.publish(_fill(VehicleCommand(), bridge.arm_command(t, True)))
+                t_cmd = time.monotonic() + 0.5
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+            if self.armed and self.offboard:
+                self._cycle_t = None
+                return True
+        return False
 
     @property
     def armed(self) -> bool | None:
         if self._status is None:
             return None
         return self._status.arming_state == VehicleStatus.ARMING_STATE_ARMED
+
+    @property
+    def offboard(self) -> bool:
+        return self._status is not None and self._status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
+
+    @property
+    def state_valid(self) -> bool:
+        """Status received and odometry with a finite position."""
+        return bool(self._status is not None and self._odom is not None and np.all(np.isfinite(self._odom.position)))
+
+    @property
+    def ready(self) -> bool:
+        """PX4's preflight checks pass and odometry is flowing (safe to arm)."""
+        return bool(self._status is not None and self._status.pre_flight_checks_pass and self._odom is not None)
 
     def disarm(self, timeout: float = 5.0) -> bool:
         """Disarm once PX4's land detector agrees: keep idle thrust streaming and repeat the
@@ -142,6 +170,19 @@ class Px4DdsFlightInterface(FlightInterface):
         return st
 
     def wait_next_cycle(self) -> None:
-        self._t_next += self.companion_dt
-        while time.monotonic() < self._t_next:
-            rclpy.spin_once(self.node, timeout_sec=max(0.0, self._t_next - time.monotonic()))
+        """One companion cycle of *vehicle* time. Cycles sit on a fixed 10 ms grid of odometry time:
+        spin until odometry stamped at or after the next grid point arrives (EKF2 outputs on an
+        8/12 ms rhythm in SITL, so the grid keeps the average period exact). In SITL this follows
+        the simulator clock, correct even when Gazebo runs slower than real time; on hardware it
+        follows EKF2. Raises if odometry stops for 5 s, rather than hanging the mission."""
+        if self._odom is None:
+            rclpy.spin_once(self.node, timeout_sec=0.01)
+            return
+        target = (self._cycle_t if self._cycle_t is not None else self._odom.timestamp * 1e-6) + self.companion_dt
+        t_stall = time.monotonic() + 5.0
+        while self._odom.timestamp * 1e-6 < target - 0.003:
+            if time.monotonic() > t_stall:
+                raise RuntimeError("PX4 odometry stalled for 5 s")
+            rclpy.spin_once(self.node, timeout_sec=0.005)
+        t = self._odom.timestamp * 1e-6
+        self._cycle_t = target if abs(t - target) < 0.05 else t      # resync after a gap

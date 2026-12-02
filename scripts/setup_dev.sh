@@ -54,9 +54,12 @@ if [[ ! -d "${SRC}/PX4-Autopilot" ]]; then
   git clone --recursive --depth 1 --shallow-submodules --branch "${PX4_TAG}" \
     https://github.com/PX4/PX4-Autopilot.git "${SRC}/PX4-Autopilot"
 fi
+# PIP_CONSTRAINT keeps Ubuntu's numpy 1.26 (ROS 2 Jazzy's Python is built against it, and pip
+# cannot uninstall the Debian package, so ubuntu.sh fails without it).
 if ! command -v gz >/dev/null; then
-  ask "bash ${SRC}/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx   (apt: build tools, gz-harmonic, gstreamer, opencv; pip: PX4 Python deps)" \
-    && root "bash ${SRC}/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx"
+  printf 'numpy==1.26.4\npandas<3\n' > /tmp/px4-constraints.txt
+  ask "PIP_CONSTRAINT=/tmp/px4-constraints.txt bash ${SRC}/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx   (apt: build tools, gz-harmonic, gstreamer, opencv; pip: PX4 Python deps)" \
+    && root "PIP_CONSTRAINT=/tmp/px4-constraints.txt bash ${SRC}/PX4-Autopilot/Tools/setup/ubuntu.sh --no-nuttx"
 fi
 
 # 3. Micro XRCE-DDS Agent (PX4 uORB <-> ROS 2 DDS)
@@ -77,4 +80,8 @@ python3 -m venv --system-site-packages "${WS}/.venv-ros" && "${WS}/.venv-ros/bin
 
 # 5. Build PX4 SITL once (the first build takes ~10-20 min)
 ( cd "${SRC}/PX4-Autopilot" && make px4_sitl -j"$(( $(nproc) / 2 ))" )
-echo "Done. Start SITL with:  make px4-sitl   (headless, one vehicle)"
+
+# 6. The two-drone trial's Gazebo models (generated hexacopter + payload variant), wind world and
+#    PX4 airframes 4050/4051, written into the PX4 tree (no rebuild needed)
+python3 "${WS}/scripts/px4_sitl_assets.py" --px4 "${SRC}/PX4-Autopilot"
+echo "Done. Hover test: make sitl-hover    Two-drone trial on PX4: make trial-px4"

@@ -7,7 +7,7 @@ d_sense: 20.0
 perception_latency: 0.1
 mass_est: null
 envelope_v_max: .inf
-identified_at: '2026-12-02T00:07:18+00:00'
+identified_at: '2026-12-02T12:43:00+00:00'
 confidence: identified
 airframe_name: drone-b-heavy-hex
 derived:
