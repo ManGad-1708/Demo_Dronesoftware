@@ -71,6 +71,44 @@ def px4_drone_b() -> Px4Airframe:
                        drone_b().sensors)
 
 
+RANDOM_AUTOSTART = 4060                   # 4060 + index: generated airframes for random_airframes.py
+MAX_ROT = 1000.0                          # rad/s, as the x500
+
+
+def px4_random(af, idx: int) -> Px4Airframe:
+    """Write a Gazebo model and a PX4 airframe for one of random_airframes.py's TrueAirframes and return
+    its scoring truth. Mass, inertia, rotor layout and spin, rotor thrust and motor lag come from `af`;
+    sensing follows its sensor suite (GNSS -> PX4's GNSS + EKF2; none -> model odometry fused as
+    external vision, the VIO / LIO stand-in). Latency and body drag are not Gazebo model parameters."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import px4_sitl_assets as assets
+
+    n, name = af.n_motors, f"sar_rand{idx:02d}"
+    arm = float(np.mean(np.linalg.norm(af.rotor_xy, axis=1)))
+    layout = [(float(x), float(y), bool(s > 0)) for (x, y), s in zip(af.rotor_xy, af.spin)]
+    gnss = any(s.device_id.startswith("gnss") for s in af.sensors)
+    # x500 rotor links weigh ROTOR_MASS each and sit on the arms: take them out of the body so the
+    # model's total mass and inertia match af.
+    base_mass = af.mass - n * ROTOR_MASS
+    ixx = max(af.inertia[0] - n * ROTOR_MASS * arm**2 / 2, 0.5 * af.inertia[0])
+    izz = max(af.inertia[2] - n * ROTOR_MASS * arm**2, 0.5 * af.inertia[2])
+    gz = PX4_DIR / "Tools/simulation/gz/models" / name
+    gz.mkdir(parents=True, exist_ok=True)
+    (gz / "model.sdf").write_text(assets.multirotor_model(
+        PX4_DIR, name, layout, base_mass, (ixx, ixx, izz), af.f_max / MAX_ROT**2, MAX_ROT, af.motor_tau,
+        af.motor_tau, moment_constant=af.k_m,
+        rotor_drag=assets.rotor_drag_coefficient(af.mass, n, af.f_max / MAX_ROT**2), odometry=not gnss))
+    (gz / "model.config").write_text(assets.model_config(name, f"random airframe {af.name}"))
+    gains = assets.rate_gains(n, af.f_max, arm, af.inertia[0], af.inertia[2], af.k_m, af.motor_tau)
+    truth = Px4Airframe(af.name, RANDOM_AUTOSTART + idx, name, af.mass, n, af.f_max, list(af.sensors),
+                        motor_tau=af.motor_tau)
+    kind = {4: "Quadrotor x", 6: "Hexarotor x", 8: "Octorotor x"}[n]
+    (BUILD / f"etc/init.d-posix/airframes/{truth.autostart}_gz_{name}").write_text(assets.multirotor_airframe(
+        f"random airframe {af.name}", name, kind, layout, af.k_m, MAX_ROT, truth.u_hover, gnss, gains))
+    return truth
+
+
 def _rotate(q, v: np.ndarray) -> np.ndarray:
     """Rotate v by the unit quaternion q = (w, x, y, z)."""
     w, u = q[0], np.array(q[1:])

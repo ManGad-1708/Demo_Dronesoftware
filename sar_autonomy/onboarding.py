@@ -170,6 +170,10 @@ class Onboarding:
         self.pilot = Pilot(fi, self.vm, use_l1=use_l1, v_max=2.0, on_cycle=on_cycle)
         self.home: np.ndarray | None = None
         self.yaw0 = 0.0
+        if getattr(fi, "realtime", False):
+            # Start the fit worker now, on the ground: spawning it inside the first submit() blocked
+            # the control loop for ~0.25 s in flight (a 25-cycle hole in the setpoint stream).
+            _pool().submit(abs, 0).result()
 
     # ------------------------------------------------------------------ (a)
     def ground_checks(self) -> dict:

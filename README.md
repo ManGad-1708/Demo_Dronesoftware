@@ -148,6 +148,19 @@ code and the gate thresholds are unchanged):
   the x500's inertia for about 3× its roll torque. The onboarding-identified rate-loop time constant
   went from 79 ms to 46 ms, and the envelope error from 0.59 m to 0.13 m.
 
+**Random airframes on PX4** ([`random_airframes_px4.md`](results/random_airframes_px4.md)): the first 8
+of the seed-0 airframes from the NumPy / MuJoCo runs (0.8–6.9 kg quads, hexes and octos), each turned
+into a Gazebo model plus a PX4 airframe (`experiments/px4_sitl.py:px4_random`). Their PX4 rate gains
+come from one rule, PX4's x500 defaults scaled by control authority (it reproduces drone B's
+flight-tested gains), and rotor drag is scaled to the x500's per kg. **6 / 8 passed** (hover thrust
+within 0.2 %, every course flown without a trip, peaks under the limit); `rand02` and `rand07` capped
+their own speed during onboarding. Flown alone, both pass. The cause is timing: PX4's odometry over
+uXRCE-DDS arrives unevenly (25–40 % of 10 ms cycles run long, with occasional 0.13–0.24 s gaps even
+with the control loop doing nothing), and a gap at 4–5 m/s costs most of the 0.5 m envelope margin.
+A second bug was found and fixed after that run: the fit worker process started inside the first
+fit, blocking the loop for 0.25 s in flight; it now starts on the ground. A re-run was cut short when
+the WSL session was stopped for lack of memory.
+
 Running on PX4 also surfaced real-time problems the lock-stepped simulators cannot show; they are
 fixed in the code:
 - the identification fits (about 1 s of CPU) paused the setpoint stream, so PX4 left offboard mode
@@ -192,7 +205,7 @@ Legend: ✅ done · 🔁 done with a substitute (reason given) · 📝 code writ
 | 2.5 | ROS 2 node + launch file | 📝 | built; the full-stack node and launch file have not been run on PX4 yet |
 | 2.6 | Two airframes in the second simulator | ✅ | Gazebo: PX4's x500 (GNSS off, vision odometry) + a generated 4.2 kg hexacopter, payload variant and gusty wind world (`scripts/px4_sitl_assets.py`); also MuJoCo |
 | 2.7 | Two-drone trial in the second simulator | ✅ | MuJoCo: 5 / 5 criteria. **PX4 SITL + Gazebo: 5 / 5** (see §3) |
-| 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8 (not yet on PX4) |
+| 2.8 | Random airframes in the second simulator | 🔁 | MuJoCo: 8 / 8. **PX4 SITL + Gazebo: 6 / 8** (target 90 %); both misses are intermittent real-time effects, see below |
 | 2.9 | ArduPilot backend (optional) | ⬜ | optional in the plan |
 
 ### Phase 3: perception, estimation, mapping, planning ✅ gate passes (on MuJoCo)
@@ -262,6 +275,7 @@ python -m venv --system-site-packages .venv      # system site packages: reuse a
 | `python experiments/two_drone_trial.py` | Phase-1 gate: discover, onboard, fly, robustness | ~1 min |
 | `python experiments/two_drone_trial.py --backend mujoco` | the same on MuJoCo | ~1 min |
 | `python experiments/random_airframes.py [--backend mujoco]` | random quads / hexes / octos | ~2 min |
+| `python3 experiments/random_airframes.py --backend px4 --n 8` (WSL / ROS 2) | the same airframes on PX4 SITL + Gazebo, one at a time | ~30 min |
 | `python experiments/phase3_navigation.py` | obstacle courses, fog, exploration, GNSS handover | ~2 min |
 | `python experiments/sar_scenarios.py` | mock SAR missions, injected faults, detector evaluation | ~6 min |
 | `python experiments/export_site_data.py` | re-flies obstacle course 0 and refreshes the website's flight data | ~1 min |
@@ -275,7 +289,7 @@ installs ROS 2 Jazzy, PX4 v1.17.0 (simulation toolchain), Gazebo Harmonic and th
 (it prints every privileged command and asks first; `--yes` skips the prompts), and builds `ros2_ws`
 and PX4 SITL, and installs the trial's Gazebo models, wind world and airframes
 (`scripts/px4_sitl_assets.py`). Then `make sitl-hover` runs the CTBR hover test and `make trial-px4`
-the full two-drone trial (about 20 min, a fresh headless SITL per flight); `experiments/px4_diag_b.py [PARAM=VALUE ...]` flies drone B's onboarding alone, with optional PX4 parameter overrides, for tuning (about 3 min). Notes from the first install: on networks with broken IPv6 the script switches apt/curl
+the full two-drone trial (about 20 min, a fresh headless SITL per flight); `experiments/px4_diag.py [b | rand:IDX] [PARAM=VALUE ...]` flies one onboarding alone (drone B or a random airframe), with optional PX4 parameter overrides, for tuning (about 3 min). Notes from the first install: on networks with broken IPv6 the script switches apt/curl
 to IPv4; PX4's Python requirements must keep Ubuntu's numpy 1.26 (install with a `PIP_CONSTRAINT`
 file containing `numpy==1.26.4` and `pandas<3`) so ROS's Python stays intact.
 
@@ -316,8 +330,9 @@ reason. The important ones:
 
 **Next steps:**
 
-1. Finish Phase 2 on PX4: run random airframes on PX4, then bring up the full SAR stack with the
-   launch file.
+1. Finish Phase 2 on PX4: make the control loop ride through odometry gaps (predict the state
+   forward when PX4's odometry is late), re-run the random airframes, then bring up the full SAR
+   stack with the launch file.
 2. Train and export the RGB / thermal detector (ONNX / TensorRT) and swap it in for the emulator.
 3. Replace simulated odometry with OpenVINS / FAST-LIO2.
 4. Add planning headroom (larger margin or jerk-limited replanning) for the tight courses.
