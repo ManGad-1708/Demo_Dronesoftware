@@ -38,7 +38,8 @@ results/*
 *.ulg
 *.tlog
 *.mp4
-!docs/videos/*.mp4             # small showcase clips, committed on purpose
+# small showcase clips, committed on purpose
+!docs/videos/*.mp4
 *.avi
 *.mov
 *.pt
